@@ -1,0 +1,167 @@
+--- /mnt/user-data/uploads/shanilo-audit.sh	2026-12-06 03:28:11.790188000 +0000
++++ scripts/vps/shanilo-audit.sh	2026-12-06 03:32:12.817189758 +0000
+@@ -20,9 +20,14 @@
+ #     (1) image repository ghcr.io/mohamadpersboy/*
+ #     (2) Compose project label storefront or storefront-mongo AND Compose working_dir /opt/storefront
+ #     (3) a bind mount whose source is /opt/storefront or below it
++#   Only bind mounts count as mount evidence (named volumes do not). Paths containing '..' never count.
+ #   A container is SHANILO_CONFIRMED only with an explicit bind mount under the Shanilo home
+ #   OR Compose working_dir under the Shanilo home together with a Compose project label.
+-#   Names alone are never evidence. Config.Env is never inspected.
++#   Carpet and Shanilo evidence on the same container is a conflict: the container stays UNKNOWN.
++#   Names alone are never evidence. Config.Env, Config.Cmd and Config.Entrypoint are never inspected;
++#   only two named Compose labels and the bind-mount sources are requested from `docker inspect`.
++#   Consequence: an official-image MongoDB container with only a named volume is UNKNOWN.
++#   Test hooks (not needed in production): AUDIT_PROC_ROOT (cgroup files only), AUDIT_MONGOCONF.
+ #
+ # Report: /root/vps-audit/shanilo-audit-<UTC>.txt (non-root: ~/.local/state/vps-audit)
+ # AUDIT_DIR and AUDIT_OUT may override the destination. Existing reports are never overwritten.
+@@ -36,7 +41,7 @@
+     --carpet-user) (($# >= 2)) || { echo "missing value for --carpet-user" >&2; exit 1; }; CU="$2"; shift ;;
+     --no-du) DO_DU=0 ;;
+     --print-report-path) PRINT_PATH=1 ;;
+-    -h|--help) sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
++    -h|--help) sed -n '2,/^set -uo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+     *) echo "unknown option: $1" >&2; exit 1 ;;
+   esac
+   shift
+@@ -46,7 +51,10 @@
+ }
+ 
+ die() { echo "REFUSED: $*" >&2; exit 2; }
+-is_under() { [[ "$1" == "$2" || "$1" == "$2/"* ]]; }
++is_under() {
++  [[ -n "$1" && -n "$2" && "$2" != / && "$1" != *"/../"* && "$1" != */.. ]] || return 1
++  [[ "$1" == "$2" || "$1" == "$2/"* ]]
++}
+ 
+ if [[ "$(id -u)" == 0 ]]; then
+   BASE="${AUDIT_DIR:-/root/vps-audit}"
+@@ -62,6 +70,7 @@
+   OUT="$OD/$(basename "$AUDIT_OUT")"
+ else
+   [[ "$BASE" == /* ]] || die "AUDIT_DIR must be absolute"
++  is_under "$BASE" "$HERE" && die "report directory is inside the repository"
+   if [[ ! -d "$BASE" ]]; then
+     [[ "$PRINT_PATH" == 1 ]] && { echo "$BASE/shanilo-audit-$STAMP.txt"; exit 0; }
+     (umask 077; mkdir -p "$BASE") || die "cannot create report directory"
+@@ -73,6 +82,7 @@
+ [[ ! -e "$OUT" && ! -L "$OUT" ]] || die "report already exists"
+ OD="$(dirname "$OUT")"
+ [[ -d "$OD" ]] || die "report directory missing"
++[[ ! -L "$OD" ]] || die "report directory is a symlink"
+ OD_REAL="$(realpath -e "$OD" 2>/dev/null)" || die "cannot resolve report directory"
+ MODE="$(stat -c %a "$OD_REAL" 2>/dev/null)" || die "cannot stat report directory"
+ (( (8#$MODE & 8#022) == 0 )) || die "report directory is group/world writable"
+@@ -90,6 +100,7 @@
+     -e 's#(Bearer|Basic)[[:space:]]+[A-Za-z0-9._~+/=-]{8,}#\1 ***#Ig'
+ }
+ exec > >(redact | tee -a "$OUT") 2>&1
++TEE_PID=$!
+ 
+ section() { echo; echo "================ $* ================"; }
+ have() { command -v "$1" >/dev/null 2>&1; }
+@@ -132,8 +143,10 @@
+ SUID="$(id -u "$SU" 2>/dev/null || true)"
+ SHOME="$(getent passwd "$SU" 2>/dev/null | cut -d: -f6)"
+ SHOME="${SHOME:-/home/$SU}"
++[[ "$SHOME" == / ]] && SHOME="/home/$SU"
++PROC_ROOT="${AUDIT_PROC_ROOT:-/proc}"
+ CU_UID="$(id -u "$CU" 2>/dev/null || true)"
+-MONGOCONF="/etc/mongod.conf"
++MONGOCONF="${AUDIT_MONGOCONF:-/etc/mongod.conf}"
+ conf_val() {
+   awk -v k="$1" '$1==k":" { $1=""; sub(/^ +/,""); gsub(/["\047]/,""); sub(/ +#.*/,""); print; exit }' "$MONGOCONF" 2>/dev/null
+ }
+@@ -149,7 +162,6 @@
+ 
+ # Docker metadata. Do not inspect Config, Env, command, or entrypoint.
+ declare -A CNAME=() CCLASS=() CEVIDENCE=()
+-CPORTS=""
+ DOCKER_OK=0
+ if have docker && T docker info >/dev/null; then
+   DOCKER_OK=1
+@@ -158,26 +170,32 @@
+   done < <(T docker ps -a --no-trunc --format '{{.ID}} {{.Names}}')
+   while IFS='|' read -r cid name image state; do
+     [[ -n "$cid" ]] || continue
+-    inspect="$(T docker inspect --format '{{.Config.Labels}}|{{range .Mounts}}{{.Source}} {{end}}' "$cid")"
+-    labels="${inspect%%|*}"; mounts="${inspect#*|}"
+-    project="$(sed -nE 's/.*com\.docker\.compose\.project:([^] ]+).*/\1/p' <<<"$labels" | tr -d ']')"
+-    workdir="$(sed -nE 's/.*com\.docker\.compose\.project\.working_dir:([^]]+).*/\1/p' <<<"$labels")"
++    inspect="$(T docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}|{{index .Config.Labels "com.docker.compose.project.working_dir"}}{{"\n"}}{{range .Mounts}}{{if eq .Type "bind"}}{{.Source}}{{"\n"}}{{end}}{{end}}' "$cid")"
++    head_line="${inspect%%$'\n'*}"
++    project="${head_line%%|*}"; workdir="${head_line#*|}"
++    mounts=""; [[ "$inspect" == *$'\n'* ]] && mounts="${inspect#*$'\n'}"
+     image_signal=0; compose_signal=0; mount_signal=0; shanilo_signal=0
+     [[ "$image" == ghcr.io/mohamadpersboy/* ]] && image_signal=1
+     [[ "$project" == storefront || "$project" == storefront-mongo ]] && is_under "$workdir" /opt/storefront && compose_signal=1
+-    for m in $mounts; do
++    [[ -n "$project" ]] && is_under "$workdir" "$SHOME" && shanilo_signal=1
++    while IFS= read -r m; do
++      [[ -n "$m" ]] || continue
+       is_under "$m" /opt/storefront && mount_signal=1
+       is_under "$m" "$SHOME" && shanilo_signal=1
+-    done
+-    if (( image_signal + compose_signal + mount_signal >= 2 )); then
+-      CCLASS["${cid:0:12}"]=CARPET
+-      CEVIDENCE["${cid:0:12}"]="independent image/Compose/mount evidence"
+-    elif (( shanilo_signal == 1 )) || { [[ -n "$project" ]] && is_under "$workdir" "$SHOME"; }; then
+-      CCLASS["${cid:0:12}"]=SHANILO_CONFIRMED
+-      CEVIDENCE["${cid:0:12}"]="explicit Shanilo home mount or Compose working_dir"
++    done <<<"$mounts"
++    k="${cid:0:12}"
++    if (( image_signal + compose_signal + mount_signal >= 2 )) && (( shanilo_signal == 1 )); then
++      CCLASS["$k"]=UNKNOWN
++      CEVIDENCE["$k"]="conflicting Carpet and Shanilo evidence"
++    elif (( image_signal + compose_signal + mount_signal >= 2 )); then
++      CCLASS["$k"]=CARPET
++      CEVIDENCE["$k"]="independent image/Compose/mount evidence"
++    elif (( shanilo_signal == 1 )); then
++      CCLASS["$k"]=SHANILO_CONFIRMED
++      CEVIDENCE["$k"]="explicit Shanilo home mount or Compose working_dir"
+     else
+-      CCLASS["${cid:0:12}"]=UNKNOWN
+-      CEVIDENCE["${cid:0:12}"]="insufficient independent ownership evidence"
++      CCLASS["$k"]=UNKNOWN
++      CEVIDENCE["$k"]="insufficient independent ownership evidence"
+     fi
+     item "${CCLASS[${cid:0:12}]}" "container:$name" "image=$(safe "$image"); ${CEVIDENCE[${cid:0:12}]} ($state)"
+   done < <(T docker ps -a --format '{{.ID}}|{{.Names}}|{{.Image}}|{{.Status}}')
+@@ -185,7 +203,7 @@
+ 
+ # PID -> container name, using cgroup v1/v2 identifiers. Container classification is reused unchanged.
+ cont_id_of() {
+-  grep -oE 'docker[-/][0-9a-f]{12}' "/proc/$1/cgroup" 2>/dev/null | head -1 | grep -oE '[0-9a-f]{12}$'
++  grep -oE 'docker[-/][0-9a-f]{12}' "$PROC_ROOT/$1/cgroup" 2>/dev/null | head -1 | grep -oE '[0-9a-f]{12}$'
+ }
+ cont_of() {
+   local cid
+@@ -283,10 +301,11 @@
+ 
+ docker_port_map() {
+   [[ "$DOCKER_OK" == 1 ]] || return 0
++  local port_re='([0-9]+)->([0-9]+)/tcp'
+   while IFS='|' read -r cid name image state ports; do
+     [[ -n "$cid" ]] || continue
+     cls="${CCLASS[${cid:0:12}]:-UNKNOWN}"
+-    while [[ "$ports" =~ ([0-9]+)\->([0-9]+)/tcp ]]; do
++    while [[ "$ports" =~ $port_re ]]; do
+       echo "${BASH_REMATCH[1]}|$cls|$name"
+       ports="${ports#*"${BASH_REMATCH[0]}"}"
+     done
+@@ -402,7 +421,7 @@
+   v="$(conf_val "$k")"; [[ -n "$v" ]] && echo "    $k=$(safe "$v")"
+ done
+ echo "  service active=$(T systemctl is-active mongod || echo unknown) enabled=$(T systemctl is-enabled mongod || echo unknown)"
+-while read -r pid usr rss cpu elapsed threads; do
++while read -r pid usr rss cpu _ threads; do
+   [[ -n "$pid" ]] || continue
+   cn="$(cont_of "$pid")"
+   if [[ -n "$cn" ]]; then echo "  mongod pid=$pid owner=$(safe "$usr") rss=$(mib "$rss") inside-container=$cn (not host mongod)"
+@@ -427,3 +446,5 @@
+ echo "  CARPET is evidence of workload association, NOT approval to stop or change it."
+ echo "  UNKNOWN resources must remain untouched until ownership is established."
+ echo "  report saved: $OUT"
++exec >&- 2>&-
++wait "$TEE_PID" 2>/dev/null
