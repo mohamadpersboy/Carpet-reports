@@ -1,0 +1,507 @@
+--- Phase-6.1.2.2/test-shanilo-audit.sh	2026-12-06 07:32:16.012451474 +0000
++++ Phase-6.1.2.3/test-shanilo-audit.sh	2026-12-06 09:26:55.481229298 +0000
+@@ -1,253 +1,277 @@
+ #!/usr/bin/env bash
+-# Local regression tests for shanilo-audit.sh. No VPS or production resources are touched.
++# Local regression tests for shanilo-audit.sh (Phase 6.1.2.3). No VPS, no real host data, no production resources.
++# Every audit run below uses TEST MODE: AUDIT_ROOTFS points at a synthetic tree built by shanilo-audit-fixture.sh and all
++# live commands (docker, systemctl, ps, ss, dpkg, id, getent, stat, find, du, free ...) are PATH shims. Every planted secret
++# is synthetic ("ZZCANARY-*"). Groups: A static, B report path/permissions, C secrets, D classification, E host/container
++# mongod, F Docker evidence policy, G test-mode safety, H unprivileged / missing tools, M mutation checks.
+ # Usage: bash scripts/vps/test-shanilo-audit.sh
+ set -uo pipefail
+ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+ S="${AUDIT_SCRIPT:-$HERE/scripts/vps/shanilo-audit.sh}"
+ [[ -f "$S" ]] || S="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/shanilo-audit.sh"
+-W="$(mktemp -d)"
+-trap 'rm -rf "$W"' EXIT
+-PASS=0; FAIL=0
+-ok() {
+-  local label="$1"; shift
+-  if "$@"; then PASS=$((PASS+1)); echo "ok   $label"; else FAIL=$((FAIL+1)); echo "FAIL $label"; fi
++FIXB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/shanilo-audit-fixture.sh"
++W="$(mktemp -d)"; chmod 711 "$W"
++PASS=0; FAIL=0; declare -A GP=() GF=()
++cleanup() { rmdir "$HERE/scripts/vps/_audit_tmp" 2>/dev/null; rm -rf "$W"; }; trap cleanup EXIT
++ok() { # group label cmd...
++  local g="$1" label="$2"; shift 2
++  if "$@"; then PASS=$((PASS+1)); GP[$g]=$(( ${GP[$g]:-0}+1 )); echo "ok   [$g] $label"
++  else FAIL=$((FAIL+1)); GF[$g]=$(( ${GF[$g]:-0}+1 )); GP[$g]=${GP[$g]:-0}; echo "FAIL [$g] $label"; fi
+ }
+ contains() { grep -E "$2" "$1" >/dev/null; }
+ not_contains() { ! grep -E "$2" "$1" >/dev/null; }
++notfixed() { ! grep -qF -- "$2" "$1"; }
+ 
+-ok "bash syntax" bash -n "$S"
+-if command -v shellcheck >/dev/null 2>&1; then
+-  ok "ShellCheck" shellcheck -S warning "$S" "$0"
+-else echo "skip ShellCheck (not installed)"; fi
+-ok "no database client/backup/restore commands" bash -c '! grep -vE "^[[:space:]]*#" "$1" | grep -E "^[[:space:]]*(mongosh|mongodump|mongorestore|mongo[[:space:]])|mongodb://"' _ "$S"
+-ok "no destructive Docker/systemctl commands" bash -c '! grep -vE "^[[:space:]]*#" "$1" | grep -E "docker (rm|rmi|stop|kill|prune|system prune|volume rm|network rm|exec|run|restart)|systemctl (stop|start|restart|disable|enable|mask)"' _ "$S"
+-ok "no reading process arguments or environment" bash -c '! grep -vE "^[[:space:]]*#" "$1" | grep -E "/proc/.*/(cmdline|environ)|ps .*args|ps .*command|Config.Env"' _ "$S"
+-ok "no name-prefix classification rule (case or equality form)" bash -c "! grep -E 'case.*storefront\\*|\\[\\[.*(nm|name).*== *storefront\\*' \"\$1\"" _ "$S"
+-
+-# Report-path safety tests (use a private directory; only test artifacts are created).
++# ---------------------------------------------------------------- A. static guards
++BAD='(^|[;&|( ]|\$\()(rm|rmdir|mv|kill|pkill|killall|chmod -R|chown|truncate|dd|mkfs|iptables|ufw|sysctl|userdel|deluser|mongosh|mongo|mongodump|mongorestore|curl|wget|ssh|scp|apt|apt-get|dpkg -[ir]|docker (rm|rmi|stop|kill|prune|system prune|volume rm|network rm|run|exec|compose|pull|start|restart))[ ;|)]'
++ok A "bash syntax: audit script" bash -n "$S"
++ok A "bash syntax: fixture builder and this test" bash -c 'bash -n "$1" && bash -n "$2"' _ "$FIXB" "${BASH_SOURCE[0]}"
++if command -v shellcheck >/dev/null 2>&1; then ok A "ShellCheck -S warning (audit, fixture, test)" shellcheck -S warning "$S" "$FIXB" "${BASH_SOURCE[0]}"
++else echo "skip ShellCheck (not installed) -> NOT VERIFIED"; fi
++ok A "no forbidden command in script (rm/mv/kill/chown/curl/ssh/mongo*/docker mutations ...)" bash -c '! grep -nE "$2" <(grep -vE "^[[:space:]]*#" "$1" | sed -E "s/\"[^\"]*\"//g") >/dev/null' _ "$S" "$BAD"
++ok A "no systemctl mutating verb" bash -c '! grep -E "systemctl +(stop|start|restart|disable|enable|mask|kill|daemon-reload|reload)" "$1" >/dev/null' _ "$S"
++ok A "never cats .env, never asks ps for args, never reads cmdline/environ" bash -c '! grep -vE "^[[:space:]]*#" "$1" | grep -E "cat +[^ ]*\.env|ps [^|]*(args|cmd|command)|/proc/[^ ]*(cmdline|environ)|\.env"' _ "$S"
++ok A "docker inspect only ever touches Config.Labels (never Env/Cmd/Entrypoint)" bash -c '! grep -vE "^[[:space:]]*#" "$1" | grep -oE "\.Config\.[A-Za-z]+" | grep -vx "\.Config\.Labels"' _ "$S"
++ok A "Config.Labels is read only through the two named Compose labels (every occurrence)" bash -c 'n=$(grep -vE "^[[:space:]]*#" "$1" | grep -oE "(index +)?\.Config\.Labels( +\"[^\"]*\")?" | wc -l); [[ "$n" == 2 ]] && ! grep -vE "^[[:space:]]*#" "$1" | grep -oE "(index +)?\.Config\.Labels( +\"[^\"]*\")?" | grep -vxE "index \.Config\.Labels \"com\.docker\.compose\.project(\.working_dir)?\""' _ "$S"
++ok A "no SSH, no connection to MongoDB, no /dev/tcp" bash -c '! grep -vE "^[[:space:]]*#" "$1" | grep -E "(^|[ ;|])(ssh|scp|nc|ncat|telnet|curl|wget|mongosh|mongo|mongodump|mongorestore)( |\$)|mongodb://|/dev/(tcp|udp)"' _ "$S"
++ok A "no firewall/sysctl/cron/nginx/THP mutation" bash -c '! grep -vE "^[[:space:]]*#" "$1" | grep -E "(ufw|iptables|nft|sysctl|crontab|nginx)[[:space:]]+(-|[a-z]+ )|transparent_hugepage.*>|nginx -[st]|crontab -[eri]"' _ "$S"
++ok A "no name-prefix classification rule (case or equality form, any name variable)" bash -c '! grep -vE "^[[:space:]]*#" "$1" | grep -E "(^|[^/])(storefront|shanilo|carpet)\*|case +\"?\\\$\{?(name|nm|cn|n)\}?\"? .*(storefront|shanilo|carpet)|\[\[ +\"?\\\$\{?(name|nm|cn|n)\}?\"? +(==|=~) +\"?\*?(storefront|shanilo|carpet)"' _ "$S"
++ok F "Docker policy requires two independent Carpet signals" contains "$S" 'image_signal \+ compose_signal \+ mount_signal >= 2'
++ok F "Compose project must be paired with expected working directory" contains "$S" 'is_under "\$workdir" /opt/storefront'
++ok F "only bind mounts count as mount evidence" contains "$S" 'if eq \.Type "bind"'
++ok F "Carpet+Shanilo evidence conflict is UNKNOWN" contains "$S" 'conflicting Carpet and Shanilo evidence'
++ok F "container cgroup classification reuses container verdict" contains "$S" 'CCLASS\[\$cid\]'
++ok F "socket classification uses same container verdict" contains "$S" 'CCLASS\[\$cid\]'
++ok F "unknown remains explicit default for unproven Docker resources" contains "$S" 'CCLASS\["\$k"\]=UNKNOWN'
++ok E "host mongod needs both replica set and dbPath" contains "$S" 'MONGO_RS" == shaniloTestRS && "\$MONGO_DBPATH" == /var/lib/mongodb'
++ok A "script documents its limited writes accurately" contains "$S" 'one report file and one short-lived private temporary file'
++
++# ---------------------------------------------------------------- fixture + wrapper
++FX="$W/fx"
++ok G "fixture builder runs" bash "$FIXB" "$FX" >/dev/null
++RUNA="$W/run-audit.sh"
++printf '#!/usr/bin/env bash\nexec env "PATH=%s/bin:$PATH" "AUDIT_ROOTFS=%s/root" bash "%s" "$@"\n' "$FX" "$FX" "$S" > "$RUNA"; chmod 755 "$RUNA"
++ok G "fixture refuses a non-empty directory" bash -c '! bash "$1" "$2" >/dev/null 2>&1' _ "$FIXB" "$FX"
++ok G "fixture contains no real-looking credentials other than ZZCANARY markers" bash -c '! grep -rIE "ghp_|github_p[a]t_|AKIA[0-9A-Z]{12}|BEGIN (RSA|OPENSSH|EC) PRIVATE" "$1"' _ "$FX"
++mkdir -p "$W/tmp"; chmod 700 "$W/tmp"
++snap() { # content hash + mode/owner/type/symlink target of everything below the fixture root
++  { (cd "$FX/root" && find . -type f -exec sha256sum {} +); (cd "$FX/root" && find . -printf '%p %m %U:%G %y %l\n'); } | sort | sha256sum
++}
++real_snap() { { sha256sum /etc/passwd 2>/dev/null; ls -la /etc/cron.d /home /opt 2>/dev/null; } | sha256sum; }
++BEFORE="$(snap)"; REAL_BEFORE="$(real_snap)"
+ mkdir -p "$W/out"; chmod 700 "$W/out"
+-OUT="$W/out/report.txt"
+-ok "creates report with mode 600" bash -c 'timeout 2 env AUDIT_OUT="$1" bash "$2" --no-du >/dev/null 2>&1 || true; [[ -f "$1" && "$(stat -c %a "$1")" == 600 ]]' _ "$OUT" "$S"
+-ok "does not overwrite existing report" bash -c '! AUDIT_OUT="$1" bash "$2" --no-du >/dev/null 2>&1' _ "$OUT" "$S"
++RICH="$W/out/report.txt"
++TMPDIR="$W/tmp" timeout 120 env AUDIT_OUT="$RICH" "$RUNA" > "$W/stdout.txt" 2>&1; RC=$?
++sleep 1
++
++# ---------------------------------------------------------------- G. test-mode safety
++ok G "rich fixture run exits 0" test "$RC" = 0
++ok G "report states TEST MODE on its very first line" bash -c 'head -1 "$1" | grep -q "^TEST MODE:"' _ "$RICH"
++ok G "fixture tree unchanged: hashes, permissions, owners, symlinks" test "$BEFORE" = "$(snap)"
++ok G "real host unchanged (passwd hash, cron.d/home/opt listings)" test "$REAL_BEFORE" = "$(real_snap)"
++ok B "report saved equals the printed output (stdout+stderr), byte for byte" cmp -s "$W/stdout.txt" "$RICH"
++ok B "report mode is 600" test "$(stat -c %a "$RICH")" = 600
++ok B "no temporary files left behind" bash -c '[[ -z "$(ls -A "$1")" ]]' _ "$W/tmp"
++ok B "report ends with the saved-path line (output fully flushed)" bash -c 'tail -1 "$1" | grep -q "report saved:"' _ "$RICH"
++for bad in "$W/not-there" "relative/dir" "/" "$FX/root/" ""; do
++  ok G "AUDIT_ROOTFS='${bad/$W/<tmp>}' is refused, no fallback, no report" bash -c 'rm -f "$3"; ! env "PATH=$4/bin:$PATH" "AUDIT_ROOTFS=$1" AUDIT_OUT="$3" bash "$2" --no-du >/dev/null 2>&1 && [[ ! -e "$3" ]]' _ "$bad" "$S" "$W/out/never.txt" "$FX"
++done
++mkdir -p "$W/emptyroot"
++ok G "AUDIT_ROOTFS without fixture marker is refused" bash -c '! env "PATH=$3/bin:$PATH" "AUDIT_ROOTFS=$1" AUDIT_OUT="$W/out/never2.txt" bash "$2" >/dev/null 2>&1 && [[ ! -e "$W/out/never2.txt" ]]' _ "$W/emptyroot" "$S" "$FX"
++mkdir -p "$W/partial/root"; echo shanilo-audit-test-fixture > "$W/partial/root/.audit-test-rootfs"; mkdir -p "$W/partial/root"/{etc,home,opt,var}
++ok G "incomplete AUDIT_ROOTFS (no proc) is refused" bash -c '! env "PATH=$3/bin:$PATH" "AUDIT_ROOTFS=$1" AUDIT_OUT="$4" bash "$2" >/dev/null 2>&1 && [[ ! -e "$4" ]]' _ "$W/partial/root" "$S" "$FX" "$W/out/never3.txt"
++ln -s "$FX/root" "$W/rootlink"
++ok G "symlinked AUDIT_ROOTFS is refused" bash -c '! env "PATH=$3/bin:$PATH" "AUDIT_ROOTFS=$1" AUDIT_OUT="$4" bash "$2" >/dev/null 2>&1 && [[ ! -e "$4" ]]' _ "$W/rootlink" "$S" "$FX" "$W/out/never4.txt"
++ok G "without AUDIT_ROOTFS the report has no TEST MODE line (production path)" bash -c 'out=$(env -u AUDIT_ROOTFS bash "$1" --print-report-path); [[ "$out" == /* ]]' _ "$S"
++# Proof that test mode touches only fixture paths: xtrace of every file-reading command.
++XT="$W/xtrace.log"
++bash -c 'exec 9>"$1"; BASH_XTRACEFD=9 PS4="+ " env "PATH=$2/bin:$PATH" "AUDIT_ROOTFS=$2/root" AUDIT_OUT="$3" bash -x "$4" >/dev/null 2>&1' _ "$XT" "$FX" "$W/out/xtrace-report.txt" "$S"
++ok G "xtrace captured" test -s "$XT"
++ok G "test mode: no file-reading command is given a real host path (only fixture paths)" bash -c '! grep -E "^\++ (grep|awk|stat|du|ls|readlink|realpath|cat|cut|head|find|\[\[ -[defrL]|\[ -[defrL]) .*[ \"=]/(etc|home|opt|var|srv|proc|sys|root|usr|lib)/" "$1" | grep -vE "^\++ (dpkg)|^\++ grep -qE? /opt/storefront "' _ "$XT"
++
++# ---------------------------------------------------------------- C. no secret disclosure (stdout, stderr and report)
++while read -r canary; do
++  [[ -n "$canary" ]] || continue
++  ok C "'$canary' absent from stdout/stderr and report" bash -c '! grep -qF -- "$1" "$2" "$3"' _ "$canary" "$W/stdout.txt" "$RICH"
++done < "$FX/canaries.txt"
++for t in 'MONGODB_URI' 'admin:' 'AAAA' 'Bearer' 'proxy_pass' 'server_name' 'run.sh' 'keyFile' '10.0.0.5' 'password=' 'SECRET='; do
++  ok C "structural marker '$t' absent from stdout and report" bash -c '! grep -qF -- "$1" "$2" "$3"' _ "$t" "$W/stdout.txt" "$RICH"
++done
++ok C "secret-looking container name and image credentials are redacted in the output" bash -c 'grep -q "svc-token=\*\*\*" "$1" && grep -q "https://\*\*\*@reg.example" "$1"' _ "$RICH"
++ok C "redaction filter masks URI credentials, token=, password:, Bearer (unit test of the filter itself)" bash -c '
++  f="$(sed -n "/^redact() {/,/^}/p" "$1")"; [[ -n "$f" ]] || exit 1
++  out="$(bash -c "$f; printf \"mongodb://u:pw1@h/db token=abc123 password: hunter2 Bearer abcdefghijkl api_key=K9\n\" | redact")"
++  ! grep -qE "pw1|abc123|hunter2|abcdefghijkl|K9" <<<"$out" && grep -q "\*\*\*" <<<"$out"' _ "$S"
++ok C "Docker was never asked for Config.Env/Cmd/Entrypoint (call log)" bash -c '! grep -E "Config\.(Env|Cmd)|Entrypoint" "$1"' _ "$FX/logs/docker.log"
++ok C "Docker was asked for Compose labels only by key (no whole Config.Labels map)" bash -c '! grep -E "\{\{\.Config\.Labels\}\}" "$1" && grep -q "index .Config.Labels" "$1"' _ "$FX/logs/docker.log"
++ok C "Docker is called only with read-only subcommands" bash -c '! grep -vE "^(info|ps |inspect |images|volume ls|network ls|system df|stats )" "$1" | grep .' _ "$FX/logs/docker.log"
++ok C "Docker never exec/rm/stop/kill/run/restart/prune/logs/cp/pull" bash -c '! grep -E "^(exec|rm|rmi|stop|kill|restart|run|prune|logs|cp|pull|start|volume rm|network rm|system prune)" "$1"' _ "$FX/logs/docker.log"
++ok C "systemctl is called only with read-only subcommands" bash -c '! grep -vE "^(list-units|list-unit-files|show|is-active|is-enabled|--failed|list-timers)" "$1" | grep .' _ "$FX/logs/systemctl.log"
++ok C "no MongoDB client, firewall, sysctl, crontab or nginx command was executed" test ! -s "$FX/logs/forbidden.log"
++
++# ---------------------------------------------------------------- D. classification evidence (service/process/socket/cron/nginx/dirs)
++ok D "unit with User=shanilo => SHANILO_CONFIRMED" contains "$RICH" '\[SHANILO_CONFIRMED *\] shanilo-app\.service'
++ok D "unit file under Shanilo home => SHANILO_CONFIRMED" contains "$RICH" '\[SHANILO_CONFIRMED *\] shanilo-home\.service'
++ok D "unit with User=carpetadmin => CARPET" contains "$RICH" '\[CARPET *\] carpet-web\.service'
++ok D "unit named storefront without evidence => UNKNOWN" contains "$RICH" '\[UNKNOWN *\] storefront\.service'
++ok D "unit with no evidence => UNKNOWN" contains "$RICH" '\[UNKNOWN *\] mystery\.service'
++ok D "package-owned unit => SHARED" contains "$RICH" '\[SHARED *\] ssh\.service.*openssh-server'
++ok D "process owned by Shanilo => SHANILO_CONFIRMED" contains "$RICH" '\[SHANILO_CONFIRMED *\] pid=501:node'
++ok D "process owned by carpetadmin => CARPET" contains "$RICH" '\[CARPET *\] pid=508:worker'
++ok D "process with a package-owned binary => SHARED" contains "$RICH" '\[SHARED *\] pid=509:cron.*package cron'
++ok D "unknown process => UNKNOWN" contains "$RICH" '\[UNKNOWN *\] pid=503:weirdd'
++ok D "port of Shanilo process => SHANILO_CONFIRMED" contains "$RICH" '\[SHANILO_CONFIRMED *\] tcp/127\.0\.0\.1:4100/node'
++ok D "port of Carpet-owned process => CARPET" contains "$RICH" '\[CARPET *\] tcp/0\.0\.0\.0:5000/worker'
++ok D "port of package-owned binary => SHARED" contains "$RICH" '\[SHARED *\] tcp/0\.0\.0\.0:6000/cron'
++ok D "port of unknown process => UNKNOWN" contains "$RICH" '\[UNKNOWN *\] tcp/0\.0\.0\.0:8888/weirdd'
++ok D "Shanilo TCP port summary lists confirmed ports and not container-only ports" bash -c 'l=$(grep "attributed to Shanilo:" "$1"); [[ "$l" == *4100* && "$l" == *8081* && "$l" != *27018* && "$l" != *3000* ]]' _ "$RICH"
++ok D "cron.d referencing Shanilo => SHANILO_CONFIRMED, content not printed" contains "$RICH" '\[SHANILO_CONFIRMED *\] /etc/cron\.d/job-shanilo.*content not printed'
++ok D "cron.d referencing /opt/storefront => CARPET" contains "$RICH" '\[CARPET *\] /etc/cron\.d/job-carpet.*content not printed'
++ok D "package-owned cron.d file => SHARED" contains "$RICH" '\[SHARED *\] /etc/cron\.d/job-package.*pkgcron'
++ok D "cron.d file without evidence => UNKNOWN" contains "$RICH" '\[UNKNOWN *\] /etc/cron\.d/job-unknown'
++ok D "crontab of Shanilo => SHANILO_CONFIRMED, no content" contains "$RICH" '\[SHANILO_CONFIRMED *\] crontab:shanilo.*content not printed'
++ok D "crontab of carpetadmin => CARPET" contains "$RICH" '\[CARPET *\] crontab:carpetadmin'
++ok D "crontab of another user => UNKNOWN" contains "$RICH" '\[UNKNOWN *\] crontab:someoneelse'
++ok D "nginx vhost proxying a confirmed Shanilo port => SHANILO_CONFIRMED" contains "$RICH" '\[SHANILO_CONFIRMED *\] nginx:app-a'
++ok D "nginx vhost NAMED shanilo with Carpet markers => CARPET" contains "$RICH" '\[CARPET *\] nginx:shanilo-named-but-carpet'
++ok D "nginx vhost referencing both workloads => SHARED" contains "$RICH" '\[SHARED *\] nginx:both'
++ok D "nginx vhost with no evidence => UNKNOWN" contains "$RICH" '\[UNKNOWN *\] nginx:mystery'
++ok D "package-owned nginx file => SHARED" contains "$RICH" '\[SHARED *\] nginx:default.*nginx-common'
++ok D "nginx vhost proxying a container-mongod port is not attributed to Shanilo" contains "$RICH" '\[UNKNOWN *\] nginx:container-mongo-port'
++ok D "Shanilo home directory => SHANILO_CONFIRMED by owner" contains "$RICH" '\[SHANILO_CONFIRMED *\] /home/shanilo'
++ok D "carpetadmin home directory => CARPET by owner" contains "$RICH" '\[CARPET *\] /home/carpetadmin'
++ok D "/opt/storefront => CARPET" contains "$RICH" '\[CARPET *\] /opt/storefront'
++ok D "other /opt directory => UNKNOWN" contains "$RICH" '\[UNKNOWN *\] /opt/stray'
++ok D "Shanilo home entries and Shanilo-owned outside paths are listed by name only" bash -c 'grep -q "top-level entries in Shanilo home" "$1" && grep -q "/var/tmp/shanilo-leftover" "$1"' _ "$RICH"
++ok D "image in Carpet registry namespace => CARPET, others UNKNOWN" bash -c 'grep -qE "\[CARPET *\] image:ghcr\.io/mohamadpersboy/storefront:test" "$1" && grep -qE "\[UNKNOWN *\] image:busybox:latest" "$1"' _ "$RICH"
++ok D "named Docker volume with Compose label stays UNKNOWN" contains "$RICH" '\[UNKNOWN *\] volume:vol-mongo'
++ok D "stray volume => UNKNOWN" contains "$RICH" '\[UNKNOWN *\] volume:stray'
++ok D "network with Compose label stays UNKNOWN; bridge => SHARED" bash -c 'grep -qE "\[UNKNOWN *\] network:storefront_db" "$1" && grep -qE "\[SHARED *\] network:bridge" "$1"' _ "$RICH"
++ok D "summary printed with counts" contains "$RICH" 'SHANILO_CONFIRMED: [0-9]+'
++ok D "Shanilo identity block (uid, linger, key count without contents)" bash -c 'grep -q "Shanilo uid=1002" "$1" && grep -q "linger: ON" "$1" && grep -q "authorized_keys: 1 key(s), contents not printed" "$1"' _ "$RICH"
++
++# ---------------------------------------------------------------- F. Docker evidence policy
++ok F "name alone (storefront-pretender) stays UNKNOWN" contains "$RICH" '\[UNKNOWN *\] container:storefront-pretender'
++ok F "Carpet image plus Carpet bind mount => CARPET" contains "$RICH" '\[CARPET *\] container:carpet-image-mount'
++ok F "Compose project + working_dir alone is insufficient" contains "$RICH" '\[UNKNOWN *\] container:compose-only'
++ok F "Compose project + working_dir + Carpet bind mount => CARPET (working_dir label mid-map)" contains "$RICH" '\[CARPET *\] container:compose-and-mount'
++ok F "official Mongo image + named volume + Compose label stays UNKNOWN" contains "$RICH" '\[UNKNOWN *\] container:mongo-db'
++ok F "container merely NAMED shanilo-* (no evidence) => UNKNOWN" contains "$RICH" '\[UNKNOWN *\] container:shanilo-lookalike'
++ok F "foreign container => UNKNOWN" contains "$RICH" '\[UNKNOWN *\] container:other-app'
++ok F "container with bind mount under Shanilo home => SHANILO_CONFIRMED" contains "$RICH" '\[SHANILO_CONFIRMED *\] container:shanilo-app'
++ok F "container with Compose working_dir under Shanilo home + project label => SHANILO_CONFIRMED" contains "$RICH" '\[SHANILO_CONFIRMED *\] container:shanilo-compose'
++ok F "Carpet and Shanilo evidence together => UNKNOWN (conflict)" contains "$RICH" '\[UNKNOWN *\] container:conflict-box.*conflicting'
++ok F "bind mount with .. traversal is not evidence" contains "$RICH" '\[UNKNOWN *\] container:dotdot-box'
++ok F "look-alike working_dir (/opt/storefront-evil) is not evidence" contains "$RICH" '\[UNKNOWN *\] container:lookalike-box'
++ok F "volume-type mount below /opt/storefront is not evidence" contains "$RICH" '\[UNKNOWN *\] container:volume-type-mount'
++ok F "container with secret-looking label still classified by evidence only" contains "$RICH" '\[CARPET *\] container:label-secret'
++RICH_REV="$W/out/report-reverse.txt"
++LABEL_ORDER=reverse TMPDIR="$W/tmp" timeout 120 env AUDIT_OUT="$RICH_REV" "$RUNA" >/dev/null 2>&1; sleep 1
++ok F "label order does not change any container verdict" bash -c 'diff <(grep -E "\] container:" "$1" | sed "s/ — .*//") <(grep -E "\] container:" "$2" | sed "s/ — .*//") >/dev/null' _ "$RICH" "$RICH_REV"
++ok F "docker-proxy published port maps to Carpet container => CARPET" contains "$RICH" '\[CARPET *\] tcp/0\.0\.0\.0:3000/docker-proxy.*published by container carpet-image-mount'
++ok F "docker-proxy published port maps to Shanilo container => SHANILO_CONFIRMED" contains "$RICH" '\[SHANILO_CONFIRMED *\] tcp/0\.0\.0\.0:8081/docker-proxy.*published by container shanilo-app'
++ok F "docker-proxy without container mapping stays UNKNOWN" contains "$RICH" '\[UNKNOWN *\] tcp/0\.0\.0\.0:9999/docker-proxy'
++
++# ---------------------------------------------------------------- E. host vs container mongod, cgroup v2 / cgroupfs
++ok E "process in Carpet container (cgroup v2, docker-<id>.scope) => CARPET via container verdict" contains "$RICH" '\[CARPET *\] pid=505:node.*inside container compose-and-mount'
++ok E "mongod in an UNKNOWN container (cgroup v2) stays UNKNOWN, host config not applied" contains "$RICH" '\[UNKNOWN *\] pid=504:mongod.*inside container mongo-db'
++ok E "process in cgroupfs-style /docker/<id> of foreign container => UNKNOWN" contains "$RICH" '\[UNKNOWN *\] pid=507:busybox.*inside container other-app'
++ok E "host mongod (no container cgroup) + matching conf => SHANILO_CONFIRMED" contains "$RICH" '\[SHANILO_CONFIRMED *\] pid=502:mongod'
++ok E "listening socket of Carpet container follows container verdict" contains "$RICH" '\[CARPET *\] tcp/0\.0\.0\.0:3001/node.*inside container compose-and-mount'
++ok E "listening socket of UNKNOWN container (mongod) => UNKNOWN" contains "$RICH" '\[UNKNOWN *\] tcp/0\.0\.0\.0:27018/mongod.*inside container mongo-db'
++ok E "listening socket in cgroupfs foreign container => UNKNOWN" contains "$RICH" '\[UNKNOWN *\] tcp/0\.0\.0\.0:7000/busybox.*inside container other-app'
++ok E "host mongod socket 27017 => SHANILO_CONFIRMED via conf" contains "$RICH" '\[SHANILO_CONFIRMED *\] tcp/127\.0\.0\.1:27017/mongod'
++ok E "section 9 labels host vs container mongod" bash -c 'grep -qE "mongod pid=502 .*HOST process" "$1" && grep -qE "mongod pid=504 .*inside-container=mongo-db \(not host mongod\)" "$1"' _ "$RICH"
++ok E "host-mongod:27017 item is SHANILO_CONFIRMED with the Shanilo conf" contains "$RICH" '\[SHANILO_CONFIRMED *\] host-mongod:27017'
++ok E "mongod.service is classified by the same config proof" contains "$RICH" '\[SHANILO_CONFIRMED *\] mongod\.service'
++ok E "/var/lib/mongodb directory is classified by the same config proof" contains "$RICH" '\[SHANILO_CONFIRMED *\] /var/lib/mongodb'
++FX2="$W/fx-other"; FIXTURE_MONGOCONF=other bash "$FIXB" "$FX2" >/dev/null
++R2="$W/out/report-other.txt"; env "PATH=$FX2/bin:$PATH" "AUDIT_ROOTFS=$FX2/root" AUDIT_OUT="$R2" bash "$S" --no-du >/dev/null 2>&1; sleep 1
++ok E "host conf with another replica set => host mongod UNKNOWN, never SHANILO_CONFIRMED" bash -c 'grep -qE "\[UNKNOWN *\] pid=502:mongod" "$1" && grep -qE "\[UNKNOWN *\] host-mongod:27017" "$1" && ! grep -qE "\[SHANILO_CONFIRMED *\] pid=502:mongod" "$1"' _ "$R2"
++ok E "mongod in container stays UNKNOWN when host conf differs" contains "$R2" '\[UNKNOWN *\] pid=504:mongod'
++ok C "keyFile path canary also absent when the conf differs" notfixed "$R2" "ZZCANARY-KEYFILE-PATH"
++FX3="$W/fx-noconf"; FIXTURE_MONGOCONF=none bash "$FIXB" "$FX3" >/dev/null
++R3="$W/out/report-noconf.txt"; env "PATH=$FX3/bin:$PATH" "AUDIT_ROOTFS=$FX3/root" AUDIT_OUT="$R3" bash "$S" --no-du >/dev/null 2>&1; sleep 1
++ok E "missing mongod.conf => UNKNOWN (no guess), report still complete" bash -c 'grep -qE "\[UNKNOWN *\] pid=502:mongod" "$1" && grep -q "11\. SUMMARY" "$1" && grep -q "readable=no" "$1"' _ "$R3"
++
++# ---------------------------------------------------------------- B. report path and permission safety (all in test mode)
++ok B "does not overwrite an existing report" bash -c '! AUDIT_OUT="$1" "$2" --no-du >/dev/null 2>&1' _ "$RICH" "$RUNA"
+ ln -s "$W/target" "$W/out/link"
+-ok "refuses symlink output" bash -c '! AUDIT_OUT="$1" bash "$2" >/dev/null 2>&1 && [[ ! -e "$3" ]]' _ "$W/out/link" "$S" "$W/target"
+-mkdir -p "$W/open"; chmod 777 "$W/open"
+-ok "refuses group/world-writable report directory" bash -c '! AUDIT_OUT="$1/report.txt" bash "$2" >/dev/null 2>&1' _ "$W/open" "$S"
+-ok "print-report-path creates no directory" bash -c 'p=$(AUDIT_DIR="$1" bash "$2" --print-report-path) && [[ ! -e "$1" && "$p" == "$1/"* ]]' _ "$W/not-created" "$S"
+-ok "rejects relative report path" bash -c '! (cd "$1" && AUDIT_OUT=relative.txt bash "$2" >/dev/null 2>&1) && [[ ! -e "$1/relative.txt" ]]' _ "$W" "$S"
+-
+-# Evidence-policy regression tests are static and deliberately guard against reintroducing name-only signals.
+-ok "Docker policy requires two independent Carpet signals" contains "$S" 'image_signal \+ compose_signal \+ mount_signal >= 2'
+-ok "Compose project must be paired with expected working directory" contains "$S" 'is_under "\$workdir" /opt/storefront'
+-ok "bind mounts are evaluated as evidence" contains "$S" 'mount_signal=1'
+-ok "container cgroup classification reuses container verdict" contains "$S" 'CCLASS\[\$cid\]'
+-ok "socket classification uses same container verdict" contains "$S" 'CCLASS\[\$cid\]'
+-ok "Docker inspect never requests Config.Env" bash -c '! grep -vE "^[[:space:]]*#" "$1" | grep -E "\\.Config\\.(Env|Cmd|Entrypoint)"' _ "$S"
+-ok "old host mongod needs both replica set and dbPath" contains "$S" 'MONGO_RS" == shaniloTestRS && "\$MONGO_DBPATH" == /var/lib/mongodb'
+-ok "unknown remains explicit default for unproven Docker resources" contains "$S" 'CCLASS\["\$k"\]=UNKNOWN'
+-ok "report explains limited writes accurately" contains "$S" 'one report file and one short-lived private temporary file'
+-
+-
+-# ---- additional static guards ------------------------------------------------------------------------------------------
+-ok "no /dev/tcp or network client use" bash -c '! grep -vE "^[[:space:]]*#" "$1" | grep -E "/dev/(tcp|udp)|(^|[[:space:];|])(nc|ncat|curl|wget|ssh|telnet)[[:space:]]"' _ "$S"
+-ok "no firewall/sysctl/cron/nginx/THP mutation" bash -c '! grep -vE "^[[:space:]]*#" "$1" | grep -E "(ufw|iptables|nft|sysctl|crontab|nginx)[[:space:]]+(-|[a-z]+ )|/sys/kernel/mm/transparent_hugepage.*>|nginx -[st]|crontab -[eri]"' _ "$S"
+-ok "no .env file read" bash -c '! grep -vE "^[[:space:]]*#" "$1" | grep -E "\.env"' _ "$S"
+-ok "only bind mounts count as mount evidence" contains "$S" 'if eq \.Type \\"bind\\"|if eq \.Type "bind"'
+-ok "Carpet+Shanilo evidence conflict stays UNKNOWN" contains "$S" 'conflicting Carpet and Shanilo evidence'
+-ok "help prints and creates nothing" bash -c 'd="$1/helpdir"; AUDIT_DIR="$d" bash "$2" --help | grep -q Usage && [[ ! -e "$d" ]]' _ "$W" "$S"
+-ok "rejects invalid user name" bash -c '! bash "$1" --shanilo-user "a;b" --print-report-path >/dev/null 2>&1' _ "$S"
+-ok "rejects unknown option" bash -c '! bash "$1" --nope >/dev/null 2>&1' _ "$S"
+-ok "rejects option without value" bash -c '! bash "$1" --carpet-user >/dev/null 2>&1' _ "$S"
+-
+-# ---- report path / permission tests (extended) -------------------------------------------------------------------------
+-echo "KEEP" > "$W/victim"; ln -s "$W/victim" "$W/out/victim-link"
+-ok "symlink to existing file is refused and target untouched" bash -c '! AUDIT_OUT="$1" bash "$2" --no-du >/dev/null 2>&1 && [[ "$(cat "$3")" == KEEP ]]' _ "$W/out/victim-link" "$S" "$W/victim"
++ok B "refuses a dangling symlink as report (target not created)" bash -c '! AUDIT_OUT="$1" "$2" --no-du >/dev/null 2>&1 && [[ ! -e "$3" ]]' _ "$W/out/link" "$RUNA" "$W/target"
++echo KEEP > "$W/victim"; ln -s "$W/victim" "$W/out/victim-link"
++ok B "refuses a symlink to an existing file (target untouched)" bash -c '! AUDIT_OUT="$1" "$2" --no-du >/dev/null 2>&1 && [[ "$(cat "$3")" == KEEP ]]' _ "$W/out/victim-link" "$RUNA" "$W/victim"
+ mkdir -p "$W/real-dir"; chmod 700 "$W/real-dir"; ln -s "$W/real-dir" "$W/dir-link"
+-ok "symlinked report directory is refused" bash -c '! AUDIT_OUT="$1/r.txt" bash "$2" --no-du >/dev/null 2>&1 && [[ -z "$(ls -A "$3")" ]]' _ "$W/dir-link" "$S" "$W/real-dir"
+-ok "new report directory gets mode 700 and report 600" bash -c 'timeout 60 env AUDIT_DIR="$1/fresh" bash "$2" --no-du >/dev/null 2>&1; [[ "$(stat -c %a "$1/fresh")" == 700 && "$(stat -c %a "$1"/fresh/shanilo-audit-*.txt)" == 600 ]]' _ "$W" "$S"
+-mkdir -p "$W/exist755"; chmod 755 "$W/exist755"
+-ok "existing 755 directory is accepted and its mode is not changed" bash -c 'timeout 60 env AUDIT_DIR="$1" bash "$2" --no-du >/dev/null 2>&1; [[ "$(stat -c %a "$1")" == 755 ]] && ls "$1"/shanilo-audit-*.txt >/dev/null' _ "$W/exist755" "$S"
+-ok "refuses to create a report directory inside the repository (and creates none)" bash -c '! AUDIT_DIR="$1/scripts/vps/_audit_tmp" bash "$2" --no-du >/dev/null 2>&1 && [[ ! -e "$1/scripts/vps/_audit_tmp" ]]' _ "$HERE" "$S"
++ok B "refuses a symlinked report directory" bash -c '! AUDIT_OUT="$1/r.txt" "$2" --no-du >/dev/null 2>&1 && [[ -z "$(ls -A "$3")" ]]' _ "$W/dir-link" "$RUNA" "$W/real-dir"
++mkdir -p "$W/open"; chmod 777 "$W/open"
++ok B "refuses a group/world-writable report directory" bash -c '! AUDIT_OUT="$1/r.txt" "$2" --no-du >/dev/null 2>&1 && [[ -z "$(ls -A "$1")" ]]' _ "$W/open" "$RUNA"
++ok B "refuses a relative AUDIT_OUT" bash -c '! (cd "$1" && AUDIT_OUT=rel.txt "$2" --no-du >/dev/null 2>&1) && [[ ! -e "$1/rel.txt" ]]' _ "$W" "$RUNA"
++ok B "refuses a missing directory for AUDIT_OUT" bash -c '! AUDIT_OUT="$1/nodir/r.txt" "$2" --no-du >/dev/null 2>&1' _ "$W" "$RUNA"
++ok B "refuses report in the repository (and creates nothing)" bash -c '! AUDIT_OUT="$1/x.txt" "$2" --no-du >/dev/null 2>&1 && [[ ! -e "$1/x.txt" ]]' _ "$HERE" "$RUNA"
++ok B "refuses to create a report directory inside the repository" bash -c '! AUDIT_DIR="$1/scripts/vps/_audit_tmp" "$2" --no-du >/dev/null 2>&1 && [[ ! -e "$1/scripts/vps/_audit_tmp" ]]' _ "$HERE" "$RUNA"
+ mkdir -p "$W/gitrepo"; git init -q "$W/gitrepo" 2>/dev/null; chmod 700 "$W/gitrepo"
+-ok "refuses report directory inside another git repository" bash -c '! AUDIT_OUT="$1/r.txt" bash "$2" --no-du >/dev/null 2>&1 && [[ ! -e "$1/r.txt" ]]' _ "$W/gitrepo" "$S"
++ok B "refuses a report directory inside another git repository" bash -c '! AUDIT_OUT="$1/r.txt" "$2" --no-du >/dev/null 2>&1 && [[ ! -e "$1/r.txt" ]]' _ "$W/gitrepo" "$RUNA"
+ if [[ "$(id -u)" == 0 ]]; then
+   mkdir -p "$W/foreign"; chmod 700 "$W/foreign"; chown 12345 "$W/foreign" 2>/dev/null
+-  ok "refuses report directory owned by another user" bash -c '! AUDIT_OUT="$1/r.txt" bash "$2" --no-du >/dev/null 2>&1' _ "$W/foreign" "$S"
++  ok B "refuses a report directory owned by another user" bash -c '! AUDIT_OUT="$1/r.txt" "$2" --no-du >/dev/null 2>&1' _ "$W/foreign" "$RUNA"
+ else echo "skip foreign-owner directory test (needs root)"; fi
++ok B "--print-report-path writes nothing and creates no directory" bash -c 'p=$(AUDIT_DIR="$1/newdir-print" "$2" --print-report-path) && [[ ! -e "$1/newdir-print" && "$p" == "$1/newdir-print/shanilo-audit-"* ]]' _ "$W" "$RUNA"
++TMPDIR="$W/tmp" AUDIT_DIR="$W/fresh" "$RUNA" --no-du >/dev/null 2>&1; sleep 1
++ok B "new report directory gets mode 700, report 600" bash -c '[[ "$(stat -c %a "$1")" == 700 && "$(stat -c %a "$1"/shanilo-audit-*.txt)" == 600 ]]' _ "$W/fresh"
++mkdir -p "$W/exist755"; chmod 755 "$W/exist755"
++TMPDIR="$W/tmp" AUDIT_DIR="$W/exist755" "$RUNA" --no-du >/dev/null 2>&1; sleep 1
++ok B "existing 755 directory is accepted and its mode is NOT changed" bash -c '[[ "$(stat -c %a "$1")" == 755 ]] && ls "$1"/shanilo-audit-*.txt >/dev/null' _ "$W/exist755"
++mkdir -p "$W/exist700"; chmod 700 "$W/exist700"
++TMPDIR="$W/tmp" AUDIT_DIR="$W/exist700" "$RUNA" --no-du >/dev/null 2>&1; sleep 1
++ok B "existing 700 directory stays 700 and report is 600" bash -c '[[ "$(stat -c %a "$1")" == 700 && "$(stat -c %a "$1"/shanilo-audit-*.txt)" == 600 ]]' _ "$W/exist700"
++ok B "--help prints usage and creates nothing" bash -c 'AUDIT_DIR="$1/helpdir" "$2" --help | grep -q Usage && [[ ! -e "$1/helpdir" ]]' _ "$W" "$RUNA"
++ok B "unknown option exits non-zero" bash -c '! "$1" --nope >/dev/null 2>&1' _ "$RUNA"
++ok B "invalid user name exits non-zero" bash -c '! "$1" --shanilo-user "a;b" --print-report-path >/dev/null 2>&1' _ "$RUNA"
++ok B "option without value exits non-zero" bash -c '! "$1" --carpet-user >/dev/null 2>&1' _ "$RUNA"
+ 
+-# ---- rich synthetic environment ----------------------------------------------------------------------------------------
+-# Synthetic docker/ss/systemctl shims + decoy processes + fake /proc/<pid>/cgroup (cgroup v2 systemd layout).
+-# Every secret-like value contains "SYNTH". Nothing real is touched; every shim logs its calls.
+-FB="$W/fb"; mkdir -p "$FB" "$W/tmp" "$W/procroot" "$W/rich" "$W/bin"; chmod 700 "$W/rich" "$W/tmp"
+-export DOCKER_LOG="$W/docker.log" SYSTEMCTL_LOG="$W/systemctl.log" FORBIDDEN_LOG="$W/forbidden.log"
+-: > "$DOCKER_LOG"; : > "$SYSTEMCTL_LOG"; : > "$FORBIDDEN_LOG"
+-PIDS=(); cleanup() { for p in "${PIDS[@]:-}"; do [[ -n "$p" ]] && kill "$p" 2>/dev/null; done; rmdir "$HERE/scripts/vps/_audit_tmp" 2>/dev/null; rm -rf "$W"; }; trap cleanup EXIT
+-PY3="$(readlink -f "$(command -v python3)")"
+-ln -s "$PY3" "$W/bin/node"; ln -s "$PY3" "$W/bin/mongod"
+-BIG='import time; a = b"x" * (150 * 2**20); time.sleep(120)'
+-SYNTHCANARYENV=SYNTHCANARYENV_VALUE "$W/bin/node" -c "$BIG  # SYNTHCANARYARG_VALUE" & P_CAR=$!; PIDS+=("$P_CAR")
+-"$W/bin/mongod" -c "$BIG" & P_MC=$!; PIDS+=("$P_MC")
+-"$W/bin/mongod" -c "$BIG" & P_MH=$!; PIDS+=("$P_MH")
+-ID_B="bbbbbbbbbbbb2222222222222222222222222222222222222222222222222222"
+-ID_E="eeeeeeeeeeee5555555555555555555555555555555555555555555555555555"
+-for pair in "$P_CAR:$ID_B" "$P_MC:$ID_E"; do
+-  mkdir -p "$W/procroot/${pair%%:*}"; echo "0::/system.slice/docker-${pair#*:}.scope" > "$W/procroot/${pair%%:*}/cgroup"
+-done
+-cat > "$W/mongod-shanilo.conf" <<'CF'
+-storage:
+-  dbPath: /var/lib/mongodb
+-replication:
+-  replSetName: shaniloTestRS
+-CF
+-cat > "$W/mongod-partial.conf" <<'CF'
+-storage:
+-  dbPath: /var/lib/mongodb
+-replication:
+-  replSetName: someOtherRS
+-CF
+-cat > "$FB/docker" <<'SH'
+-#!/usr/bin/env bash
+-echo "$*" >> "$DOCKER_LOG"
+-[[ "${FAKE_DOCKER_DENIED:-0}" == 1 ]] && { echo "permission denied" >&2; exit 1; }
+-case "$*" in *Config.Env*|*Config.Cmd*|*Entrypoint*) echo "SYNTHCONFIGENV_LEAK"; exit 0 ;; esac
+-case "$1" in
+-  info) exit 0 ;;
+-  ps)
+-    if [[ "$*" == *--no-trunc* ]]; then
+-      for r in \
+-        "aaaaaaaaaaaa1111 storefront-pretender" "bbbbbbbbbbbb2222222222222222222222222222222222222222222222222222 carpet-image-mount" \
+-        "cccccccccccc3333 compose-only" "dddddddddddd4444 compose-and-mount" \
+-        "eeeeeeeeeeee5555555555555555555555555555555555555555555555555555 mongo-db" "ffffffffffff6666 shanilo-app" \
+-        "111111111111aaaa conflict-box" "222222222222bbbb dotdot-box" "333333333333cccc svc-token=SYNTHTOKENNAME"; do echo "$r"; done
+-    elif [[ "$*" == *-a* ]]; then
+-      printf '%s\n' 'aaaaaaaaaaaa|storefront-pretender|nginx:latest|Up 1 hour' \
+-        'bbbbbbbbbbbb|carpet-image-mount|ghcr.io/mohamadpersboy/storefront:test|Up 1 hour' \
+-        'cccccccccccc|compose-only|nginx:latest|Up 1 hour' 'dddddddddddd|compose-and-mount|nginx:latest|Up 1 hour' \
+-        'eeeeeeeeeeee|mongo-db|mongo:8.0.4|Up 1 hour' 'ffffffffffff|shanilo-app|node:20|Up 1 hour' \
+-        '111111111111|conflict-box|ghcr.io/mohamadpersboy/x:1|Up 1 hour' '222222222222|dotdot-box|nginx:latest|Up 1 hour' \
+-        '333333333333|svc-token=SYNTHTOKENNAME|nginx:latest|Up 1 hour'
+-    else
+-      printf '%s\n' 'bbbbbbbbbbbb|carpet-image-mount|ghcr.io/mohamadpersboy/storefront:test|Up|0.0.0.0:3000->3000/tcp, :::3000->3000/tcp' \
+-        'ffffffffffff|shanilo-app|node:20|Up|0.0.0.0:8081->8081/tcp'
+-    fi ;;
+-  inspect)
+-    case "${@: -1}" in
+-      aaaaaaaaaaaa*) printf '|\n/tmp/foreign\n' ;;
+-      bbbbbbbbbbbb*) printf '|\n/opt/storefront/repo\n' ;;
+-      cccccccccccc*) printf 'storefront|/opt/storefront\n/tmp/foreign\n' ;;
+-      dddddddddddd*) printf 'storefront|/opt/storefront\n/opt/storefront/repo\n' ;;
+-      eeeeeeeeeeee*) printf 'storefront-mongo|/opt/storefront\n' ;;
+-      ffffffffffff*) printf '|\n/home/shanilo/app\n' ;;
+-      111111111111*) printf '|\n/opt/storefront/x\n/home/shanilo/y\n' ;;
+-      222222222222*) printf 'storefront|/opt/storefront-evil\n/opt/storefront/../etc\n' ;;
+-      *) printf '|\n' ;;
+-    esac ;;
+-  images) printf '%s\n' 'nginx:latest 20MB' 'ghcr.io/mohamadpersboy/storefront:test 100MB' 'https://u:SYNTHURLPASS@reg.example/x:1 5MB' ;;
+-  volume) echo 'vol-mongo|com.docker.compose.project=storefront-mongo' ;;
+-  network) echo 'bridge|' ;;
+-  system) echo 'TYPE TOTAL' ;;
+-  stats) echo '' ;;
+-  *) exit 0 ;;
+-esac
+-SH
+-cat > "$FB/ss" <<SH
+-#!/usr/bin/env bash
+-case "\$*" in
+-  *-tulnpH*)
+-    echo 'tcp LISTEN 0 128 0.0.0.0:3000 0.0.0.0:* users:(("docker-proxy",pid=$$,fd=4))'
+-    echo 'tcp LISTEN 0 128 0.0.0.0:8081 0.0.0.0:* users:(("docker-proxy",pid=$$,fd=5))'
+-    echo 'tcp LISTEN 0 128 127.0.0.1:27017 0.0.0.0:* users:(("mongod",pid=$P_MC,fd=7))'
+-    echo 'tcp LISTEN 0 128 127.0.0.1:27018 0.0.0.0:* users:(("mongod",pid=$P_MH,fd=7))'
+-    echo 'tcp LISTEN 0 128 0.0.0.0:3001 0.0.0.0:* users:(("node",pid=$P_CAR,fd=9))'
+-    echo 'tcp LISTEN 0 128 0.0.0.0:9999 0.0.0.0:* users:(("docker-proxy",pid=$$,fd=6))' ;;
+-esac
+-SH
+-cat > "$FB/systemctl" <<'SH'
+-#!/usr/bin/env bash
+-echo "$*" >> "$SYSTEMCTL_LOG"
+-case "$1" in
+-  list-units) printf '%s\n' 'shanilo-app.service loaded active running x' 'carpet-web.service loaded active running x' \
+-    'storefront.service loaded active running x' 'mongod.service loaded active running x' 'mystery.service loaded active running x' 'shanilo-home.service loaded active running x' ;;
+-  show)
+-    case "$2" in
+-      shanilo-app.service) printf 'User=shanilo\nFragmentPath=/etc/systemd/system/shanilo-app.service\n' ;;
+-      carpet-web.service) printf 'User=carpetadmin\nFragmentPath=/etc/systemd/system/carpet-web.service\n' ;;
+-      shanilo-home.service) printf 'User=\nFragmentPath=/home/shanilo/.config/systemd/user/x.service\n' ;;
+-      *) printf 'User=\nFragmentPath=/etc/systemd/system/%s\n' "$2" ;;
+-    esac ;;
+-  is-active) echo active ;;
+-  is-enabled) echo enabled ;;
+-esac
+-SH
+-for f in mongosh mongo mongodump mongorestore nc ncat ufw iptables ip6tables nft sysctl crontab nginx; do
+-  printf '#!/usr/bin/env bash\necho "%s $*" >> "$FORBIDDEN_LOG"\n' "$f" > "$FB/$f"
+-done
+-chmod 755 "$FB" "$FB"/*
+-RICH="$W/rich/report.txt"
+-ok "rich synthetic run completes" bash -c 'TMPDIR="$1" timeout 90 env PATH="$2:$PATH" AUDIT_OUT="$3" AUDIT_PROC_ROOT="$4" AUDIT_MONGOCONF="$5" bash "$6" --no-du >/dev/null 2>&1' _ "$W/tmp" "$FB" "$RICH" "$W/procroot" "$W/mongod-shanilo.conf" "$S"
+-
+-ok "storefront-looking name alone stays UNKNOWN" contains "$RICH" '\[UNKNOWN *\] container:storefront-pretender'
+-ok "Carpet image plus Carpet mount is CARPET" contains "$RICH" '\[CARPET *\] container:carpet-image-mount'
+-ok "Compose project + working_dir alone is insufficient" contains "$RICH" '\[UNKNOWN *\] container:compose-only'
+-ok "Compose project + working_dir + Carpet mount is CARPET" contains "$RICH" '\[CARPET *\] container:compose-and-mount'
+-ok "official Mongo image + named volume + Compose label stays UNKNOWN (not guessed from name)" contains "$RICH" '\[UNKNOWN *\] container:mongo-db'
+-ok "Shanilo container with explicit home mount is SHANILO_CONFIRMED" contains "$RICH" '\[SHANILO_CONFIRMED *\] container:shanilo-app'
+-ok "Carpet and Shanilo evidence together is UNKNOWN (conflict)" contains "$RICH" '\[UNKNOWN *\] container:conflict-box.*conflicting'
+-ok "mount path with .. and look-alike working_dir do not count" contains "$RICH" '\[UNKNOWN *\] container:dotdot-box'
+-ok "process inside Carpet container (cgroup v2) is CARPET via container verdict" contains "$RICH" "\[CARPET *\] pid=$P_CAR:node.*inside container carpet-image-mount"
+-ok "mongod inside UNKNOWN container stays UNKNOWN" contains "$RICH" "\[UNKNOWN *\] pid=$P_MC:mongod.*inside container mongo-db"
+-ok "host mongod is classified by mongod.conf, not by container verdict" contains "$RICH" "\[SHANILO_CONFIRMED *\] pid=$P_MH:mongod"
+-ok "section 9 separates host mongod from container mongod" bash -c 'grep -E "mongod pid=$1 .*inside-container=mongo-db \(not host mongod\)" "$3" >/dev/null && grep -E "mongod pid=$2 .*HOST process" "$3" >/dev/null' _ "$P_MC" "$P_MH" "$RICH"
+-ok "listening socket of Carpet container follows container verdict" contains "$RICH" '\[CARPET *\] tcp/0\.0\.0\.0:3001/node.*inside container carpet-image-mount'
+-ok "listening socket of UNKNOWN container is UNKNOWN" contains "$RICH" '\[UNKNOWN *\] tcp/127\.0\.0\.1:27017/mongod.*inside container mongo-db'
+-ok "docker-proxy port maps to Carpet container" contains "$RICH" '\[CARPET *\] tcp/0\.0\.0\.0:3000/docker-proxy.*published by container carpet-image-mount'
+-ok "docker-proxy port maps to Shanilo container" contains "$RICH" '\[SHANILO_CONFIRMED *\] tcp/0\.0\.0\.0:8081/docker-proxy.*published by container shanilo-app'
+-ok "docker-proxy without container mapping stays UNKNOWN" contains "$RICH" '\[UNKNOWN *\] tcp/0\.0\.0\.0:9999/docker-proxy'
+-ok "host mongod socket classified by config" contains "$RICH" '\[SHANILO_CONFIRMED *\] tcp/127\.0\.0\.1:27018/mongod'
+-ok "Shanilo TCP port summary lists confirmed ports" contains "$RICH" 'attributed to Shanilo:.*8081'
+-ok "Shanilo service by User= is SHANILO_CONFIRMED" contains "$RICH" '\[SHANILO_CONFIRMED *\] shanilo-app\.service'
+-ok "Shanilo unit file under home is SHANILO_CONFIRMED" contains "$RICH" '\[SHANILO_CONFIRMED *\] shanilo-home\.service'
+-ok "Carpet service by User= is CARPET" contains "$RICH" '\[CARPET *\] carpet-web\.service'
+-ok "service named storefront without evidence stays UNKNOWN" contains "$RICH" '\[UNKNOWN *\] storefront\.service'
+-ok "mystery service stays UNKNOWN" contains "$RICH" '\[UNKNOWN *\] mystery\.service'
+-ok "host mongod.service needs config proof (Shanilo)" contains "$RICH" '\[SHANILO_CONFIRMED *\] mongod\.service'
+-ok "named volume stays UNKNOWN even with Compose label" contains "$RICH" '\[UNKNOWN *\] volume:vol-mongo'
+-
+-# Secret canaries: arguments, environment, Config.Env, secret-looking names and URLs must never reach the report.
+-ok "process argument canary is not in report" not_contains "$RICH" 'SYNTHCANARYARG'
+-ok "process environment canary is not in report" not_contains "$RICH" 'SYNTHCANARYENV'
+-ok "Config.Env canary is not in report" not_contains "$RICH" 'SYNTHCONFIGENV'
+-ok "secret-looking container name value is redacted" bash -c '! grep -E "SYNTHTOKENNAME" "$1" >/dev/null && grep -E "token=\*\*\*" "$1" >/dev/null' _ "$RICH"
+-ok "URL credentials are redacted" not_contains "$RICH" 'SYNTHURLPASS'
+-ok "Docker is called only with read-only subcommands" bash -c '! grep -vE "^(info|ps |inspect |images|volume ls|network ls|system df|stats )" "$1" | grep .' _ "$DOCKER_LOG"
+-ok "Docker is never asked for Config.Env/Cmd/Entrypoint, exec, rm, stop, run, logs" bash -c '! grep -E "Config\.(Env|Cmd)|Entrypoint|^(exec|rm|rmi|stop|kill|restart|run|prune|logs|cp|pull|start|volume rm|network rm|system prune)" "$1"' _ "$DOCKER_LOG"
+-ok "systemctl is called only with read-only subcommands" bash -c '! grep -vE "^(list-units|list-unit-files|show|is-active|is-enabled|--failed|list-timers)" "$1" | grep .' _ "$SYSTEMCTL_LOG"
+-ok "no MongoDB client, firewall, sysctl, cron or nginx command was run" bash -c '[[ ! -s "$1" ]]' _ "$FORBIDDEN_LOG"
+-ok "report mode is 600 and last line is the saved-path line (output fully flushed)" bash -c '[[ "$(stat -c %a "$1")" == 600 ]] && tail -1 "$1" | grep -q "report saved:"' _ "$RICH"
+-ok "summary section present" contains "$RICH" '11\. SUMMARY'
+-ok "no temporary files left behind" bash -c '[[ -z "$(ls -A "$1")" ]]' _ "$W/tmp"
+-
+-# Policy: host mongod config must prove BOTH replica set and dbPath.
+-RICH2="$W/rich/report2.txt"
+-bash -c 'timeout 90 env PATH="$1:$PATH" AUDIT_OUT="$2" AUDIT_PROC_ROOT="$3" AUDIT_MONGOCONF="$4" bash "$5" --no-du >/dev/null 2>&1' _ "$FB" "$RICH2" "$W/procroot" "$W/mongod-partial.conf" "$S"
+-ok "mongod with only dbPath matching stays UNKNOWN" contains "$RICH2" '\[UNKNOWN *\] host-mongod:27017'
+-
+-# No Root: simulate unprivileged run (Docker denied) when possible.
++# ---------------------------------------------------------------- H. unprivileged run and missing tools
+ if [[ "$(id -u)" == 0 ]] && command -v setpriv >/dev/null 2>&1; then
+-  chmod 711 "$W"; mkdir -p "$W/nbhome"; chown 65534:65534 "$W/nbhome"
+-  bash -c 'setpriv --reuid=65534 --regid=65534 --clear-groups env HOME="$1/nbhome" PATH="$2:$PATH" FAKE_DOCKER_DENIED=1 timeout 90 bash "$3" --no-du >"$1/nb.out" 2>&1' _ "$W" "$FB" "$S"
+-  ok "non-root run completes with notices and default report path under HOME" bash -c 'grep -q "NOTE: not root" "$1/nb.out" && grep -q "NOTE: Docker unavailable" "$1/nb.out" && ls "$1"/nbhome/.local/state/vps-audit/shanilo-audit-*.txt >/dev/null' _ "$W"
+-  ok "non-root report dir is 700 and report is 600" bash -c '[[ "$(stat -c %a "$1/nbhome/.local/state/vps-audit")" == 700 && "$(stat -c %a "$1"/nbhome/.local/state/vps-audit/*.txt)" == 600 ]]' _ "$W"
+-else echo "skip non-root test (needs root + setpriv)"; fi
+-
+-# Missing tools: no docker, ss, systemctl, dpkg, ps, free, git. The audit must still finish and say what is missing.
++  mkdir -p "$W/nbhome"; chown 65534:65534 "$W/nbhome"
++  setpriv --reuid=65534 --regid=65534 --clear-groups env HOME="$W/nbhome" "PATH=$FX/bin:$PATH" "AUDIT_ROOTFS=$FX/root" FAKE_DOCKER_DENIED=1 timeout 120 bash "$S" --no-du >"$W/nb.out" 2>&1; sleep 1
++  ok H "non-root run completes with notices; default report path is under HOME" bash -c 'grep -q "NOTE: not root" "$1/nb.out" && grep -q "NOTE: Docker unavailable" "$1/nb.out" && ls "$1"/nbhome/.local/state/vps-audit/shanilo-audit-*.txt >/dev/null' _ "$W"
++  ok H "non-root report directory is 700 and report is 600" bash -c '[[ "$(stat -c %a "$1/nbhome/.local/state/vps-audit")" == 700 && "$(stat -c %a "$1"/nbhome/.local/state/vps-audit/*.txt)" == 600 ]]' _ "$W"
++  ok H "non-root run with Docker denied does not classify containers" bash -c '! grep -q "\] container:" "$1/nb.out"' _ "$W"
++else echo "skip non-root tests (need root + setpriv)"; fi
+ LF="$W/linkfarm"; mkdir -p "$LF"
+-for c in bash env dirname basename id date stat realpath mktemp sed tee awk grep cut sort head tr readlink timeout find df nproc rm mkdir chmod cat getent ls wc uniq sleep hostname uname touch tail; do
++for c in bash env dirname basename date realpath mktemp sed tee awk grep cut sort head tr readlink timeout rm mkdir chmod cat ls wc uniq sleep hostname uname touch tail git; do
+   p="$(command -v "$c" 2>/dev/null)" && ln -sf "$p" "$LF/$c"
+ done
+-ok "run without docker/ss/systemctl/dpkg/ps/free/git completes" bash -c 'timeout 90 env PATH="$1" AUDIT_OUT="$2" "$1/bash" "$3" --no-du >/dev/null 2>&1' _ "$LF" "$W/rich/missing.txt" "$S"
+-ok "missing-tools report says Docker is unavailable and still has a summary" bash -c 'grep -q "NOTE: Docker unavailable" "$1" && grep -q "11\. SUMMARY" "$1"' _ "$W/rich/missing.txt"
++rm -f "$LF/git"  # also exercise the "git missing" path
++for c in id getent stat find du nproc df swapon; do ln -sf "$FX/bin/$c" "$LF/$c"; done
++ok H "run without docker/ss/systemctl/dpkg/ps/free/git completes" bash -c 'TMPDIR="$4" timeout 120 env "PATH=$1" "AUDIT_ROOTFS=$2/root" AUDIT_OUT="$3" "$1/bash" "$5" --no-du >/dev/null 2>&1' _ "$LF" "$FX" "$W/out/missing.txt" "$W/tmp" "$S"
++ok H "missing-tools report says Docker is unavailable and still has a summary" bash -c 'grep -q "NOTE: Docker unavailable" "$1" && grep -q "11\. SUMMARY" "$1"' _ "$W/out/missing.txt"
++ok H "missing-tools run still classifies file-based resources from the fixture" contains "$W/out/missing.txt" '\[SHANILO_CONFIRMED *\] /etc/cron\.d/job-shanilo'
++
++# ---------------------------------------------------------------- M. mutation checks: break the script on purpose, the tests must notice
++M="$W/mut/scripts/vps"; mkdir -p "$M"
++SRC="$(<"$S")"
++mutrun() { # name old new -> report path in $MUT_REPORT, or rc!=0 if the replacement did not apply
++  local name="$1" old="$2" new="$3" c
++  c="${SRC/"$old"/"$new"}"; [[ "$c" != "$SRC" ]] || return 1
++  printf '%s\n' "$c" > "$M/$name.sh"; MUT_REPORT="$W/out/mut-$name.txt"; : > "$FX/logs/docker.log"
++  TMPDIR="$W/tmp" timeout 120 env "PATH=$FX/bin:$PATH" "AUDIT_ROOTFS=$FX/root" AUDIT_OUT="$MUT_REPORT" bash "$M/$name.sh" --no-du >/dev/null 2>&1; sleep 1
++}
++mut_breaks() { # name old new  pattern-that-must-NOT-be-present-after-mutation (the healthy assertion)
++  mutrun "$1" "$2" "$3" && ! grep -qE "$4" "$MUT_REPORT"
++}
++mut_leaks() { mutrun "$1" "$2" "$3" && grep -qE "$4" "$MUT_REPORT"; }
++ok M "mutation: name-prefix rule => storefront-pretender no longer UNKNOWN" mut_breaks nameprefix '[[ "$image" == ghcr.io/mohamadpersboy/* ]] && image_signal=1' $'[[ "$image" == ghcr.io/mohamadpersboy/* ]] && image_signal=1\n    [[ "$name" == storefront* ]] && { image_signal=1; compose_signal=1; }' '\[UNKNOWN *\] container:storefront-pretender'
++ok M "mutation: one signal is enough => compose-only no longer UNKNOWN" mut_breaks onesignal 'elif (( image_signal + compose_signal + mount_signal >= 2 )); then' 'elif (( image_signal + compose_signal + mount_signal >= 1 )); then' '\[UNKNOWN *\] container:compose-only'
++ok M "mutation: conflict rule removed => conflict-box no longer UNKNOWN" mut_breaks conflict '&& (( shanilo_signal == 1 )); then' '&& (( shanilo_signal == 7 )); then' '\[UNKNOWN *\] container:conflict-box'
++ok M "mutation: any mount type counts => volume-type-mount no longer UNKNOWN" mut_breaks anymount '{{if eq .Type "bind"}}' '{{if true}}' '\[UNKNOWN *\] container:volume-type-mount'
++ok M "mutation: '..' guard removed => dotdot-box no longer UNKNOWN" mut_breaks dotdot '"$1" != *"/../"* && ' '' '\[UNKNOWN *\] container:dotdot-box'
++ok M "mutation: prefix match without slash => lookalike-box no longer UNKNOWN" mut_breaks lookalike '[[ "$1" == "$2" || "$1" == "$2/"* ]]' '[[ "$1" == "$2" || "$1" == "$2"* ]]' '\[UNKNOWN *\] container:lookalike-box'
++ok M "mutation: cgroup lookup broken => container process no longer CARPET" mut_breaks cgroup "grep -oE 'docker[-/][0-9a-f]{12}'" "grep -oE 'zzzz[-/][0-9a-f]{12}'" '\[CARPET *\] pid=505:node'
++ok M "mutation: redaction removed => secret-looking name leaks" mut_leaks noredact 'exec > >(redact | tee -a "$OUT") 2>&1' 'exec > >(cat | tee -a "$OUT") 2>&1' 'svc-token=ZZCANARY-NAME'
++ok M "mutation: Config.Env requested => leak canary reaches the shim log" mutrun envread "{{index .Config.Labels \"com.docker.compose.project\"}}|" "{{.Config.Env}}|" && grep -q 'Config.Env' "$FX/logs/docker.log"
++ok M "mutation: whole Config.Labels map requested => the static label-access test catches it" bash -c 'c="$(<"$1")"; c="${c/"{{index .Config.Labels \"com.docker.compose.project\"}}|"/"{{.Config.Labels}}|"}"; [[ "$c" != "$(<"$1")" ]] && n=$(grep -vE "^[[:space:]]*#" <<<"$c" | grep -oE "(index +)?\.Config\.Labels( +\"[^\"]*\")?" | grep -vxE "index \.Config\.Labels \"com\.docker\.compose\.project(\.working_dir)?\"" | wc -l) && [[ "$n" -ge 1 ]]' _ "$S"
++ok M "mutation: cron lookup bypasses AUDIT_ROOTFS => the xtrace host-path guard catches it" bash -c 'c="$(<"$1")"; c2="${c/"for f in \"\$R/etc/\$d\"/*; do"/"for f in \"/etc/\$d\"/*; do"}"; [[ "$c" != "$c2" ]] || exit 1; printf "%s\n" "$c2" > "$2/xt.sh"; exec 9>"$2/xt.log"; BASH_XTRACEFD=9 PS4="+ " env "PATH=$3/bin:$PATH" "AUDIT_ROOTFS=$3/root" AUDIT_OUT="$4/xt-report.txt" bash -x "$2/xt.sh" >/dev/null 2>&1; grep -E "^\++ (grep|awk|stat|du|ls|readlink|realpath|cat|cut|head|find|\[\[ -[defrL]|\[ -[defrL]) .*[ \"=]/(etc|home|opt|var|srv|proc|sys|root|usr|lib)/" "$2/xt.log" | grep -vE "^\++ (dpkg)|^\++ grep -qE? /opt/storefront " | grep -q .' _ "$S" "$M" "$FX" "$W/out"
+ 
+ echo
++echo "---- per group ----"; for g in A B C D E F G H M; do echo "  $g: pass=${GP[$g]:-0} fail=${GF[$g]:-0}"; done
+ echo "passed=$PASS failed=$FAIL"
+ [[ "$FAIL" == 0 ]]

@@ -1,0 +1,3 @@
+7b31ec72c904376377916f1d05988f8d643f74dd2e47b0af2c8a838b68893628  shanilo-audit.sh
+0a56bdfc010e2708fd420dc341e15e9f3332516f5c0ba111763f419dc04cc0cd  test-shanilo-audit.sh
+d606b20a403a05aa50b42aa0ac9f149b4fd572cb63e6d9ee02992d530dab6fbb  shanilo-audit-fixture.sh
