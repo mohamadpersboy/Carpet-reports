@@ -1,130 +1,247 @@
-# گزارش ممیزی نهایی فاز ۹ — Compose، Nginx، SSL، مانیتورینگ
+# گزارش نهایی فاز ۹ (نسخه ۲، ممیزی تکمیلی) — Compose، Nginx، SSL، مانیتورینگ
 
-- تاریخ ممیزی: ۱۰ دسامبر ۲۰۲۶
-- مخزن برنامه: `mohamadpersboy/storefront` — شاخه `docker-migration`
-- HEAD بررسی‌شده: `f45c923f918883eb2b4fe94c1d600634828b1f0f`
-- نوع ممیزی: فقط‌خواندنی. هیچ کدی تغییر نکرد. به VPS دسترسی مستقیم نبود. هیچ دستوری روی VPS اجرا نشد.
+- تاریخ: ۱۰ دسامبر ۲۰۲۶
+- مخزن برنامه: `mohamadpersboy/storefront`، شاخه `docker-migration`، HEAD برابر `f45c923f918883eb2b4fe94c1d600634828b1f0f`
+- این ممیزی فقط‌خواندنی بود. به VPS دسترسی مستقیم نبود و هیچ دستوری روی VPS اجرا نشد. در مخزن برنامه هیچ تغییری داده نشد.
+- این نسخه جایگزین نسخه ۱ است. نسخه ۱ زودتر در `Carpet-reports` (Commit `192a410`) ثبت شده بود. نسخه ۲ فعلاً فقط محلی است (بخش ۹).
 
-## ۱. دامنه و روش
+## ۱. خلاصه وضعیت
 
-- Clone فقط‌خواندنی شاخه `docker-migration` و بررسی فایل‌های فاز ۹: `docker-compose.prod.yml`، `docker-compose.mongo.yml`، `deploy/nginx/*`، `deploy/systemd/*`، `scripts/vps/monitor.sh`، `deploy/alert-hook.example.sh`، `src/app/api/health/route.ts`، `.env.production.example`، `docs/PHASE9-EDGE-RUNBOOK.md`.
-- `CLAUDE.md` (۵۳۶۹ خط) و `README.md` را کامل نخواندم. فقط با جست‌وجوی هدفمند بخش‌های مربوط را بررسی کردم. بخش فاز ۹ در `CLAUDE.md` (از خط ۵۳۵۴) را خط‌به‌خط ندیدم.
-- شواهد VPS (شماره‌های ۱ تا ۱۲ در بخش ۲) همه از گزارش‌های قبلی همین گفت‌وگو هستند. این ممیزی آن‌ها را دوباره اجرا نکرده است.
+فاز ۹ از نظر «سایت روی دامنه آزمایشی با HTTPS بالا است» شواهد مستقیم تاریخی دارد. از نظر «هشدارها تست شده‌اند» هم مسیر Journal، UptimeRobot و Push اندروید تست شده‌اند. اما:
 
-### انواع شواهد
+- دو الزام فاز ۹ برآورده نشده‌اند (**FAIL**): `read_only` و محدودیت منابع برای `app`.
+- یک الزام مسترپرامپت برآورده نشده (**FAIL**): Cache مسیر `/media`.
+- چند مورد فقط با شبیه‌سازی یا تست CI سنجیده شده‌اند و در محیط عملیاتی ثابت نشده‌اند.
 
-- **H** = شواهد تاریخی از همین گفت‌وگو (اجرا روی VPS در گذشته).
-- **R** = شواهد تازه از بررسی مخزن در این ممیزی.
-- **V** = اجرای تازه روی VPS. در این ممیزی هیچ مورد V وجود ندارد.
-- **U** = تأیید کاربر درباره سرویس خارجی.
+**پیشنهاد:** PASS WITH DOCUMENTED LIMITATIONS برای شرط رسمی دروازه، به شرط تعیین تکلیف موارد بخش ۸ پیش از فاز ۱۰ یا حداکثر پیش از فاز ۱۲.
 
-## ۲. شواهد تاریخی (H و U)
+## ۲. روش و سطح شواهد
 
-1. گواهی Let's Encrypt واقعی برای `staging.saghatchi.ir` تا ۹ مارس ۲۰۲۷. (H)
-2. HTTPS با کد ۲۰۰، HTTP/2، نتیجه تأیید TLS برابر ۰. (H)
-3. HTTP با کد ۳۰۱ به HTTPS هدایت می‌شود. (H)
-4. HSTS مرحله‌ای تا ۳۱۵۳۶۰۰۰ ثانیه بالا رفت. بدون `includeSubDomains` و `preload`. (H)
-5. تایمر تمدید نصب شد. اسکریپت دستی گزارش داد «زمان تمدید نرسیده». تمدید واقعی تست نشده. (H)
-6. تایمر مانیتورینگ نصب شد. `monitor.sh --once`: سه کانتینر سالم، `health` و `ready` برابر ۲۰۰، گواهی معتبر، دیسک ۱۶٪، RAM آزاد ۸۹۵۵ MiB، load5 برابر ۰٫۳۲ روی ۶ هسته. (H)
-7. Hook هشدار در `/opt/storefront/alert-hook.sh`، مالک root، مجوز 0750. (H)
-8. فایل `alert.env` وجود نداشت، پس پیامک محلی پیکربندی نشده. (H)
-9. هشدار مصنوعی مستقیم در Journal ثبت شد. (H)
-10. دو شکست شبیه‌سازی‌شده پشت‌سرهم، هشدار برای app، MongoDB و Nginx ساخت. (H)
-11. اجرای بعدی مانیتور بازیابی را دید و برای هر سه کانتینر پیام بازیابی ساخت. (H)
-12. مانیتور UptimeRobot برای `https://staging.saghatchi.ir/api/health` ساخته شد و UP بود. مخاطب هشدار تنظیم شد. اعلان Push اندروید دریافت شد. (U)
-13. قطع و وصل واقعی سایت عمداً تست نشده. DNS اصلی و `www` تا فاز ۱۴ دست‌نخورده می‌ماند.
+هر مورد با یکی از سطح‌های زیر برچسب خورده است:
 
-## ۳. جدول وضعیت الزام‌ها
+- **P** = اجرای واقعی روی VPS. فقط از گزارش‌های قبلی همین گفت‌وگو (تاریخی). در این ممیزی دوباره اجرا نشده.
+- **U** = تأیید کاربر از سرویس خارجی (UptimeRobot، Push).
+- **C** = تست CI با Nginx و Docker واقعی، اما نه روی VPS و نه با ترافیک واقعی. CI برای HEAD بالا با نام «CI (migration)» **success** بود (از API عمومی GitHub خوانده شد).
+- **S** = تست شبیه‌سازی‌شده با `docker` و `curl` جعلی (`scripts/ci/monitor-test.sh`). فقط منطق اسکریپت را می‌سنجد، نه سرویس واقعی.
+- **R** = بازبینی ایستای کد و پیکربندی در مخزن.
 
-| # | الزام | وضعیت | نوع شاهد | توضیح |
-|---|---|---|---|---|
-| 1.1 | سرویس‌های app، mongo، nginx | VERIFIED با انحراف | R + H | `app` و `nginx` در `docker-compose.prod.yml` هستند. `mongo` در فایل جدا `docker-compose.mongo.yml` است، نه در Compose تولید. سه کانتینر در مانیتور سالم گزارش شدند. |
-| 1.2 | سیاست restart | VERIFIED | R | `unless-stopped` برای app، nginx و mongo. |
-| 1.3 | Healthcheck | VERIFIED | R + H | برای هر سه تعریف شده. سلامت اجرا از مانیتور تاریخی آمده. |
-| 1.4 | محدودیت منابع | **FAILED** (جزئی) | R | nginx: `mem_limit 256m` و `pids_limit 256`. mongo: `mem_limit` پویا. **app: هیچ `mem_limit`، `cpus` یا `pids_limit` ندارد.** هیچ سرویسی `cpus` ندارد. |
-| 1.5 | `read_only` برای app | **FAILED** | R | در `docker-compose.prod.yml` برای `app` وجود ندارد. برای nginx، certbot و mongo هست. |
-| 1.6 | `cap_drop` برای app | VERIFIED | R | `cap_drop: [ALL]` و `no-new-privileges:true`. |
-| 2.1 | HTTPS و HTTP/2 | VERIFIED | H + R | |
-| 2.2 | فشرده‌سازی | VERIFIED (پیکربندی) | R | `gzip` با سطح ۵. رفتار واقعی `Content-Encoding` روی VPS اجرا نشده: NOT VERIFIED. |
-| 2.3 | سرآیندهای امنیتی | VERIFIED با محدودیت | R + H | `nosniff`، `X-Frame-Options`، `Referrer-Policy`، `Permissions-Policy` و HSTS. **CSP ندارد** (برای فاز ۱۲ برنامه‌ریزی شده). |
-| 2.4 | Rate limit | VERIFIED (پیکربندی) / NOT VERIFIED (رفتار) | R | چند Zone تعریف شده: OTP، auth، آپلود، عمومی، `limit_conn`. پاسخ ۴۲۹ روی VPS تست نشده. |
-| 2.5 | Cache برای `/_next/static` | VERIFIED (پیکربندی) / NOT VERIFIED (HIT) | R | `proxy_cache` با ۷ روز. وجود `X-Cache-Status: HIT` روی VPS ندیده شده. |
-| 2.6 | Cache برای `/media` | NOT APPLICABLE | R | عمداً `location /media` ندارد. تصاویر از `media.saghatchi.ir` مستقیم از ParsPack سرو می‌شوند. این با متن اولیه مسترپرامپت (Proxy و Cache دیسکی) متفاوت است. باید تصمیم معماری ثبت شود. |
-| 2.7 | `client_max_body_size` | VERIFIED (پیکربندی) / NOT VERIFIED (۴۱۳) | R | پیش‌فرض `2m`، آپلود `10304k`، مسیر دیگر `5300k`. رفتار ۴۱۳ تست نشده. |
-| 3.1 | گواهی Let's Encrypt واقعی | VERIFIED | H | |
-| 3.2 | اعتبار گواهی | VERIFIED | H | تا ۹ مارس ۲۰۲۷. تاریخ را در این ممیزی دوباره نخواندم. |
-| 3.3 | تایمر تمدید | VERIFIED | H + R | |
-| 3.4 | اسکریپت تمدید | VERIFIED (اجرای «موعد نرسیده») | H | **تمدید واقعی NOT VERIFIED.** |
-| 3.5 | مکانیزم هشدار انقضا | NOT VERIFIED | R + H | مانیتور آستانه ۱۴ روز دارد و نوع `cert-renew-failed` در Hook هست. هیچ‌کدام در شکست واقعی یا نزدیک انقضا آزمایش نشده. |
-| 4.1 | چرخش لاگ | VERIFIED (پیکربندی) / NOT VERIFIED (روی کانتینر زنده) | R | `json-file` با `10m × 3` برای app، nginx و certbot. mongo: `10m × 5`. `docker inspect` اجرا نشده. |
-| 4.2 | نبود Secret در لاگ | NOT VERIFIED | R | قالب لاگ Nginx امن است (بدون Query، Cookie و Authorization). لاگ app و Journal واقعی اسکن نشده. |
-| 5.1 | مانیتور VPS (کانتینر، دیسک، RAM، CPU) | VERIFIED | H + R | |
-| 5.2 | تایمر systemd | VERIFIED | H + R | هر ۶۰ ثانیه. |
-| 5.3 | آستانه و تکرار | VERIFIED (کد) | R | دیسک ≥۸۵٪، RAM آزاد <۶۰۰ MiB، گواهی <۱۴ روز، ۲ شکست پیاپی، تکرار هشدار هر ۶ ساعت. |
-| 5.4 | Hook و Journal | VERIFIED | H | |
-| 5.5 | هشدار و بازیابی | VERIFIED (شبیه‌سازی) | H | شکست واقعی تست نشده. |
-| 5.6 | پیامک محلی | NOT VERIFIED | H | `alert.env` وجود ندارد. SMS غیرفعال است. درخواست `sms.ir` هرگز فرستاده نشده. |
-| 5.7 | UptimeRobot | VERIFIED | U | |
-| 5.8 | اعلان Push اندروید | VERIFIED | U | |
-| 5.9 | قطع و وصل واقعی سایت | NOT VERIFIED | H | عمداً تست نشده. |
-| 5.10 | مصرف منبع خود مانیتور | NOT VERIFIED | R | خود Runbook آن را NOT VERIFIED می‌داند. |
-| 6.1 | `/api/health` پاسخ مورد انتظار | VERIFIED | R + H | کد: `{"status":"ok"}` با `no-store`. وضعیت ۲۰۰ از HTTPS تاریخی است. بدنه پاسخ از VPS در این ممیزی دیده نشده. |
-| 6.2 | نبود اطلاعات حساس | VERIFIED | R | بدون DB، Secret یا Env. |
-| 7.1 | `.env.production.example` | VERIFIED | R | وجود دارد. جست‌وجوی خودکار مقدار واقعی Secret نیافت. این اسکن ساده است، نه جایگزین `gitleaks`. |
-| 7.2 | راهنمای مدیریت Secret | VERIFIED (حداقلی) | R | فقط بخش کوتاه ۶ در Runbook فاز ۹ و بخش D در Runbook مونگو. روش چرخش هر Secret جدا نوشته نشده. |
+**قاعده:** هیچ موردی فقط به دلیل نبود امکان تست PASS نشده است. PASS یعنی سطح شاهد برای همان الزام کافی است. برچسب سطح کنار هر مورد آمده.
 
-## ۴. هشدارهای شناخته‌شده Nginx (بدون رفع)
+**دامنه مطالعه:** `README.md` (۱۴۲ خط) و همه فایل‌های `docs/` را خواندم. `CLAUDE.md` پنج‌هزار‌و‌سیصد‌و‌شصت‌ونه خط است. بخش فاز ۹ (از خط ۵۳۵۴) و بخش‌های مربوط به VPS، Mongo، Cron، تصمیم‌ها و امنیت را خواندم. بقیه را (تاریخچه فازهای Dashboard و Storefront) فقط با جست‌وجوی هدفمند بررسی کردم. پس «خواندن کامل `CLAUDE.md`» انجام نشد. توجه: `README.md` قدیمی است (می‌گوید Storefront در مراحل اولیه است و Clone از مخزن `cms` را نشان می‌دهد) و با وضعیت واقعی همخوان نیست.
 
-1. **سینتکس منسوخ `listen ... http2`**
-   - محل: `deploy/nginx/templates/production.conf.tpl`، خط ۲۲ و ۲۸ (`listen 8443 ssl http2`).
-   - اثر: فقط هشدار. عملکرد HTTP/2 مختل نیست.
-   - اقدام پیشنهادی: `listen 8443 ssl;` و سپس `http2 on;` در بلوک `server`. با اجرای `scripts/ci/nginx-config-test.sh` بازبینی شود. تغییر در فاز ۹ انجام نشد.
-2. **`worker_connections` بیشتر از سقف فایل باز**
-   - محل: `deploy/nginx/nginx.conf`، `worker_connections 2048`. `worker_processes auto`. در Compose هیچ `ulimits.nofile` یا `worker_rlimit_nofile` تنظیم نشده است.
-   - اثر: ظرفیت واقعی اتصال هم‌زمان کمتر از مقدار تنظیم‌شده می‌شود. در بار سنگین ممکن است خطای کمبود فایل ظاهر شود.
-   - اقدام پیشنهادی: `ulimits.nofile` را در Compose برای nginx بالا ببر، یا `worker_connections` را کم کن. بعد از تست بار فاز ۱۲ تصمیم گرفته شود.
+## ۳. تطبیق الزام‌ها با مسترپرامپت (فاز ۹)
 
-## ۵. ریسک‌های باقی‌مانده
+### ۳.۱ Docker Compose
 
-1. کانتینر `app` با فایل‌سیستم قابل‌نوشتن و بدون سقف RAM و CPU اجرا می‌شود. نشت حافظه می‌تواند به Mongo و Nginx روی همان VPS آسیب بزند.
-2. هشدار فقط از Journal و UptimeRobot می‌آید. پیامک محلی پیکربندی نشده. اگر VPS خاموش شود، فقط UptimeRobot هشدار می‌دهد.
-3. تمدید خودکار واقعی گواهی هرگز اجرا نشده. اولین تمدید واقعی نزدیک تاریخ انقضا رخ می‌دهد.
-4. هشدار انقضای گواهی روی شکست واقعی تست نشده.
-5. قطع واقعی سایت و بازیابی آن تست نشده. مانیتور فقط با شبیه‌سازی آزموده شد.
-6. Rate limit، Cache و ۴۱۳ فقط در پیکربندی بررسی شدند، نه در رفتار.
-7. CSP وجود ندارد. HSTS روی ۳۱۵۳۶۰۰۰ ثانیه است. برگرداندن آن سخت است.
-8. `NEXT_PUBLIC_APP_URL` در Image هنوز می‌تواند آدرس IP و HTTP باشد (طبق Runbook، بخش ۳، مورد ۴). قبل از استفاده واقعی باید به `https://` نهایی تغییر کند و Image دوباره ساخته شود. این مورد در این ممیزی بررسی نشد.
-9. Cache تصاویر روی VPS (طبق مسترپرامپت) پیاده نشده. وابستگی کامل به در دسترس بودن ParsPack برای تصاویر.
+| الزام | وضعیت | سطح | شاهد و توضیح |
+|---|---|---|---|
+| سرویس‌های `app`، `mongo`، `nginx` | PASS (با انحراف) | R + P | `app` و `nginx` در `docker-compose.prod.yml`. `mongo` در `docker-compose.mongo.yml` جدا است. مسترپرامپت یک فایل را فرض می‌کرد. انحراف عمدی است (شبکه `storefront_db` داخلی). |
+| `restart: unless-stopped` | PASS | R | app، nginx، mongo. |
+| رفتار Restart واقعی (کرش، Reboot سرور) | NOT VERIFIED | — | هیچ تستی از Reboot یا kill کانتینر در شواهد نیست. |
+| Healthcheck | PASS | R + P | app (`/api/ready`)، nginx (`/healthz`)، mongo (`hello` روی PRIMARY). مانیتور سه کانتینر را healthy گزارش کرد. |
+| `cap_drop: ALL` برای app | PASS | R | با `no-new-privileges:true`. |
+| `read_only` برای app | **FAIL** | R | در Compose نیست. nginx، certbot و mongo دارند. |
+| محدودیت منابع app (`mem_limit`، `cpus`، `pids_limit`) | **FAIL** | R | هیچ‌کدام برای app نیست. |
+| محدودیت منابع nginx و mongo | PASS (جزئی) | R | nginx: `256m` و `pids_limit 256`. mongo: `mem_limit` از `mongo-sizing.sh`. هیچ سرویسی `cpus` ندارد. |
+
+### ۳.۲ Nginx
+
+| الزام | وضعیت | سطح | شاهد و توضیح |
+|---|---|---|---|
+| HTTPS و HTTP/2 | PASS | P + C | تاریخی: ۲۰۰، h2، TLS verify=0. CI: تست ۱۲، ۱۳، ۳۱ تا ۳۳ (TLS 1.1 رد می‌شود). |
+| ریدایرکت HTTP به HTTPS | PASS | P + C | ۳۰۱ تاریخی. CI: تست ۰۹. |
+| Compression (gzip) | **NOT VERIFIED** | R | `gzip on` با انواع MIME در `nginx.conf`. هیچ‌یک از ۳۹ تست CI و هیچ شاهد VPS آن را نمی‌سنجد. |
+| سرآیندهای امنیتی | PASS (با محدودیت) | C + P | `nosniff`، `X-Frame-Options`، `Referrer-Policy`، `Permissions-Policy` (CI: ۱۶b و ۱۶c). HSTS تاریخی. **CSP وجود ندارد** (برنامه برای فاز ۱۲). |
+| Rate limit | PASS (CI) / NOT VERIFIED (عملیاتی) | C | CI: ۲۷ تا ۳۰ (۲۱ درخواست OTP می‌گذرد، بعد ۴۲۹؛ مرور عادی بدون ۴۲۹). رفتار با ترافیک واقعی و CGNAT روی VPS دیده نشده. |
+| Cache مسیر `/_next/static` | PASS (CI) / NOT VERIFIED (عملیاتی) | C | CI تست ۲۲: MISS سپس HIT. روی VPS `X-Cache-Status` دیده نشده. |
+| Cache مسیر `/media` | **FAIL** | R | بخش ۴. |
+| `client_max_body_size` | PASS (CI) | C | پیش‌فرض `2m`. `/api/v1/uploads` برابر `10304k`. Import استان `5300k`. CI: ۲۳ تا ۲۶ (۴۱۳ در یک بایت بیش از سقف). |
+| عدم Cache پاسخ‌های پویا | PASS (CI) | C | تست ۲۱. |
+| بستن `/api/v1/cron/*` و `/api/internal/*` | PASS (CI) | C | تست ۱۹ و ۲۰ (۴۰۴). |
+
+### ۳.۳ SSL
+
+| الزام | وضعیت | سطح | شاهد و توضیح |
+|---|---|---|---|
+| گواهی واقعی Let's Encrypt | PASS | P | `staging.saghatchi.ir`. |
+| اعتبار گواهی | PASS | P | تا ۹ مارس ۲۰۲۷ (تاریخی). در این ممیزی دوباره خوانده نشد. |
+| تایمر تمدید | PASS | P + R | `storefront-cert-renew.timer`. |
+| اسکریپت تمدید، مسیر «موعد نرسیده» | PASS | P | |
+| **تمدید واقعی** | **NOT VERIFIED** | — | هرگز اجرا نشده. شبیه‌سازی: تست ۱۷ تا ۱۹ با certbot جعلی (S). |
+| شکست تمدید به Hook وصل است | NOT VERIFIED | R + S | `OnFailure=storefront-cron-failed@cert-renew.service` در Unit هست و تست ۱۹ (S) خروج غیرصفر را می‌بیند. شکست واقعی و رسیدن هشدار تست نشده. |
+| هشدار انقضا | NOT VERIFIED | S | مانیتور آستانه ۱۴ روز دارد. تست ۱۴ و ۱۵ فقط با curl/گواهی جعلی. روی VPS گواهی «نزدیک انقضا» هرگز دیده نشده. |
+
+### ۳.۴ لاگ‌ها
+
+| الزام | وضعیت | سطح | شاهد و توضیح |
+|---|---|---|---|
+| تنظیم چرخش لاگ | PASS (پیکربندی) | R | `json-file` با `10m × 3` برای app، nginx، certbot؛ `10m × 5` برای mongo. |
+| اعمال روی کانتینر زنده | NOT VERIFIED | — | `docker inspect` اجرا نشده. |
+| لاگ Nginx بدون Secret | PASS (CI) | C + R | قالب `safe`: بدون Query، Cookie، Authorization. CI تست ۳۴. |
+| لاگ app و Journal بدون Secret | NOT VERIFIED | R | هیچ اسکن لاگ واقعی نیست. بازبینی کد: خطای OTP فقط وضعیت و بدنه پاسخ sms.ir را لاگ می‌کند و کلید API را نه (`x-api-key` فقط در هدر درخواست است). بدنه پاسخ می‌تواند شماره موبایل داشته باشد؛ ریسک PII کم، قابل بررسی در لاگ واقعی. |
+
+### ۳.۵ مانیتورینگ
+
+| الزام | وضعیت | سطح | شاهد و توضیح |
+|---|---|---|---|
+| مانیتور کانتینر، دیسک، RAM، CPU | PASS | P + R | `monitor.sh --once` تاریخی: سه کانتینر healthy، دیسک ۱۶٪، RAM ۸۹۵۵ MiB، load5 برابر ۰٫۳۲. |
+| تایمر systemd | PASS | P + R | هر ۶۰ ثانیه (`OnUnitActiveSec=60s`، `OnBootSec=2min`). |
+| آستانه‌ها و تکرار | PASS (CI/S) | R + S | دیسک ≥۸۵٪، RAM <۶۰۰ MiB، گواهی <۱۴ روز، ۲ شکست پیاپی، تکرار هر ۶ ساعت. تست ۰۵ تا ۱۳ (S). |
+| Hook و Journal | PASS | P | Hook با مالک root و مجوز 0750. هشدار مستقیم در Journal ثبت شد. |
+| رفتار هشدار و بازیابی | PASS (شبیه‌سازی‌شده) | P | دو شکست **شبیه‌سازی‌شده** هشدار ساخت و اجرای بعدی بازیابی را دید. این با خرابی واقعی فرق دارد. |
+| خرابی واقعی سایت و بازیابی | NOT VERIFIED | — | عمداً تست نشده. |
+| پیامک محلی | NOT VERIFIED | — | `alert.env` وجود ندارد؛ SMS غیرفعال. درخواست `sms.ir` هرگز فرستاده نشده. |
+| UptimeRobot | PASS | U | مانیتور `/api/health` وضعیت UP. |
+| Push اندروید | PASS | U | تست دریافت شد. هشدار واقعی قطع سایت هرگز نرسیده. |
+| مصرف منبع خود مانیتور | NOT VERIFIED | — | Runbook هم آن را NOT VERIFIED می‌داند. |
+| محدودیت: مانیتور روی همان VPS است | ریسک | — | اگر VPS بمیرد فقط UptimeRobot هشدار می‌دهد. |
+
+### ۳.۶ Health endpoint
+
+| الزام | وضعیت | سطح | شاهد |
+|---|---|---|---|
+| `/api/health` پاسخ مورد انتظار | PASS | R + P | کد: `{"status":"ok"}` و `Cache-Control: no-store`. ۲۰۰ از HTTPS تاریخی. |
+| بدون اطلاعات حساس | PASS | R | بدون دیتابیس، Secret یا Env. |
+
+### ۳.۷ مستندات
+
+| الزام | وضعیت | سطح | شاهد |
+|---|---|---|---|
+| `.env.production.example` | PASS | R | فقط نام متغیرها و توضیح. جست‌وجوی مقدار واقعی Secret نتیجه نداد (اسکن ساده، نه `gitleaks`). |
+| راهنمای مدیریت Secret | PASS (حداقلی) | R | بخش ۶ Runbook فاز ۹ و بخش D در Runbook مونگو. روش چرخش هر Secret و برنامه چرخش جداگانه نوشته نشده (چرخش بعد از فاز ۱۳ برنامه‌ریزی شده). |
+
+## ۴. معماری `/media` و ParsPack
+
+**وضعیت فعلی (R):**
+
+- تصاویر روی ParsPack ذخیره می‌شوند (آپلود با FTP). نمایش مستقیم از `https://media.saghatchi.ir`.
+- `next.config.ts` فقط `media.saghatchi.ir` را در `remotePatterns` دارد. ۳۰ فایل از `next/image` استفاده می‌کنند و فقط دو مورد `unoptimized` هستند. پس برای بیشتر تصاویر، سرور Next تصویر را از ParsPack می‌گیرد و نسخه بهینه را در `/app/.next/cache/images` ذخیره می‌کند (روی دیسک کانتینر، نه در Nginx). با نبود Volume پایدار برای این مسیر، با هر ساخت دوباره کانتینر خالی می‌شود. این رفتار روی VPS آزموده نشده (NOT VERIFIED).
+- Nginx هیچ `location /media` ندارد. `CLAUDE.md` (بخش فاز ۹) می‌گوید «عمداً نیست» و Cache نیاز به تصمیم معماری دارد.
+
+**تناقض:** `CLAUDE.md` (بخش تصمیم‌ها) می‌گوید «تصاویر روی ParsPack با Cache در Nginx»، و مسترپرامپت فاز ۷ بند ۷ و فاز ۹ بند ۲ هم Cache را می‌خواهد. پیاده‌سازی فاز ۹ آن را اجرا نکرده. پس این الزام FAIL است، نه NOT APPLICABLE.
+
+**امکان فنی (تحلیل، تست‌نشده):** Nginx می‌تواند `/media/` را به origin ParsPack پروکسی و Cache کند. دو مانع:
+1. نام `media.saghatchi.ir` الان به ParsPack اشاره می‌کند. اگر DNS آن به VPS برگردد، Nginx به یک نام دیگر (یا IP) origin نیاز دارد که ParsPack آن را بپذیرد. اگر Host دیگری بپذیرد باید در ParsPack تأیید شود.
+2. URL تصاویر الان با `FTP_PUBLIC_BASE_URL` ساخته می‌شود. تغییر به مسیر هم‌دامنه (`/media/...`) نیاز به تغییر این مقدار، `remotePatterns` و بازبینی رکوردهای موجود دارد.
+
+**گزینه‌ها (تصمیم با مالک):**
+- **A. پذیرش وضعیت فعلی** و اصلاح مسترپرامپت و `CLAUDE.md`. ساده‌تر؛ وابستگی کامل به ParsPack؛ هیچ Cache محلی (جز کش بهینه‌ساز Next).
+- **B. مسیر هم‌دامنه `/media/` با پروکسی و Cache.** نیاز به تست پهنای باند VPS و ParsPack.
+- **C. نگه‌داشتن `media.saghatchi.ir` و Cache فقط برای بهینه‌ساز `next/image`** با Volume نام‌دار برای `/app/.next/cache/images`.
+
+پیش‌فرض پیشنهادی: A یا C، چون مسیر تصویر الان کار می‌کند و B تغییر DNS و داده می‌خواهد. این فقط پیشنهاد است.
+
+## ۵. موارد FAIL و راه‌حل پیشنهادی (هیچ تغییری اعمال نشد)
+
+### F1 — `read_only` برای app
+
+- **الزام:** مسترپرامپت فاز ۹ بند ۱.
+- **وضعیت:** FAIL. Compose فقط `cap_drop` و `no-new-privileges` دارد.
+- **شاهد برای مسیرهای نوشتنی:** Dockerfile می‌گوید `/app/.next/cache` برای ISR و کش Next قابل‌نوشتن است. بهینه‌ساز تصویر هم همین‌جا می‌نویسد. `src` جز تست‌ها هیچ نوشتن مستقیم روی دیسک ندارد (بررسی ایستا). `sharp` و Upload در حافظه کار می‌کنند.
+- **ریسک:** نمی‌دانم Next در حالت `standalone` هنگام بازتولید ISR روی `/app/.next/server/app` هم می‌نویسد یا نه. اگر بنویسد، `read_only` بدون Volume برای آن مسیر خطای `EROFS` می‌دهد و `ISR_STRICT` (نگه‌داشتن آخرین صفحه سالم) تأثیر می‌گیرد. این مورد بدون تست NOT VERIFIED است.
+- **پیشنهاد:**
+  ```yaml
+  app:
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m,uid=1001,gid=1001
+    volumes:
+      - app_next_cache:/app/.next/cache   # نام‌دار، مالک 1001:1001؛ یا tmpfs اگر کش پایدار لازم نیست
+  ```
+  سپس **روی کپی/Staging** (نه Production): اجرای کانتینر با `read_only`، فراخوانی صفحه ISR تا بازتولید، تصویر بهینه‌شده، Upload، و بررسی لاگ برای `EROFS`. نتیجه ثبت شود. اگر `EROFS` دیده شد، مسیر دقیق را به Volume اضافه کنید (نه `read_only: false`).
+- **UID:** Dockerfile کاربر `nextjs` با UID/GID ۱۰۰۱ می‌سازد. پس `uid=1001` در tmpfs درست است.
+
+### F2 — `mem_limit`، `cpus`، `pids_limit` برای app
+
+- **وضعیت:** FAIL.
+- **مبنا (R):** `mongo-sizing.sh` برای app **۱۵۳۶ MiB** رزرو می‌کند (`RESERVE_APP_MB`)، و OS و edge را ۱۰۲۴ و ۵۱۲ MiB. VPS: ۶ vCPU، ۹٫۷ GiB RAM، ۴ GiB Swap، و یک `mongod` بومی برای پروژه دیگر روی همان میزبان (طبق `CLAUDE.md`). Upload با `sharp` تا ۴۰ مگاپیکسل را رمزگشایی می‌کند (سقف `MAX_PIXELS`)؛ این در حافظه نیم‌گیگ‌بایتی هم می‌ماند.
+- **پیشنهاد (تخمینی، اندازه‌گیری‌نشده):**
+  ```yaml
+  app:
+    mem_limit: 1536m
+    memswap_limit: 1536m   # بدون استفاده از Swap میزبان
+    cpus: "3.0"
+    pids_limit: 512
+  ```
+  پیش از اعمال: `docker stats --no-stream` در حالت عادی و زیر بار `k6`/`autocannon` (فاز ۱۲)، و جمع سقف‌ها (app + mongo + nginx + OS + `mongod` دیگر) روی ۹٫۷ GiB بررسی شود. اگر کانتینر زیر بار به سقف می‌خورد (OOM)، مقدار را بر اساس اندازه‌گیری بالا ببرید.
+- **ملاحظه:** `memswap_limit` برابر `mem_limit` یعنی OOM-kill به‌جای Swap. اگر نمی‌خواهید، حذفش کنید.
+
+### F3 — Cache مسیر `/media`
+
+بخش ۴. تا تصمیم مالک، FAIL می‌ماند.
+
+## ۶. هشدارهای شناخته‌شده Nginx (ثبت شد، بدون رفع)
+
+1. **`listen 8443 ssl http2`** در `deploy/nginx/templates/production.conf.tpl` (خط ۲۲ و ۲۸): سینتکس منسوخ. اثر: فقط هشدار. اقدام: `listen 8443 ssl;` به‌علاوه `http2 on;` و اجرای دوباره `nginx-config-test.sh` (تست ۱۳).
+2. **`worker_connections 2048`** با `worker_processes auto` و بدون `ulimits.nofile` در Compose یا `worker_rlimit_nofile`: ظرفیت واقعی کمتر از مقدار تنظیم‌شده می‌شود. اقدام: `ulimits.nofile` برای nginx یا کم‌کردن `worker_connections`، بعد از تست بار فاز ۱۲.
+
+## ۷. ریسک‌های باقی‌مانده
+
+1. app بدون `read_only` و بدون سقف منابع (F1، F2).
+2. Cache تصاویر روی VPS نیست؛ وابستگی کامل به ParsPack (F3).
+3. تمدید واقعی گواهی و هشدار انقضا تست نشده. اولین تمدید در ۳۰ روز آخر اعتبار رخ می‌دهد.
+4. هشدار فقط از Journal و UptimeRobot می‌آید. پیامک محلی غیرفعال. مانیتور محلی با مرگ VPS هشدار نمی‌دهد.
+5. قطع واقعی سایت تست نشده. تست‌های هشدار و بازیابی شبیه‌سازی‌شده‌اند.
+6. gzip هیچ تستی ندارد.
+7. Rate limit در CI سنجیده شده، نه با ترافیک واقعی. CGNAT موبایل می‌تواند ۴۲۹ غیرمنتظره بسازد.
+8. CSP وجود ندارد. HSTS روی ۳۱۵۳۶۰۰۰ ثانیه است.
+9. `NEXT_PUBLIC_APP_URL` در Image وارد Build می‌شود. اگر هنوز آدرس HTTP/IP است، باید به `https://` نهایی تغییر کند و Image دوباره ساخته شود (Runbook فاز ۹، بخش ۳). در این ممیزی مقدار فعلی Image دیده نشد.
 10. شواهد VPS همه تاریخی‌اند. تطابق HEAD روی VPS با `f45c923` ثابت نشده.
+11. `docs/SECURITY-DEBT.md`: هشدارهای dev-tool (`brace-expansion`، `vite`، `vitest` و ...) پذیرفته‌شده و خارج از Image. `npm audit --omit=dev` در سند صفر آسیب‌پذیری گزارش کرده (مربوط به ۲۰۲۶-۱۱-۲۹، دوباره اجرا نشد).
+12. `README.md` قدیمی و ناهمخوان با وضعیت واقعی است.
 
-## ۶. موارد NOT VERIFIED / FAILED
+## ۸. دستورهای فقط‌خواندنی پیشنهادی برای تکمیل شواهد VPS
 
-**FAILED**
-- `read_only` برای `app`.
-- محدودیت منابع (`mem_limit`، `cpus`) برای `app`.
+خروجی هر دستور را (بدون Secret) بفرستید تا وضعیت‌ها به‌روز شوند. هیچ‌کدام چیزی تغییر نمی‌دهند.
 
-**NOT VERIFIED**
-- تمدید واقعی گواهی.
-- هشدار انقضای گواهی.
-- نبود Secret در لاگ‌های واقعی.
-- اعمال چرخش لاگ روی کانتینر زنده.
-- رفتار واقعی Rate limit، Cache، ۴۱۳ و gzip.
-- پیامک محلی.
-- قطع و وصل واقعی سایت.
-- مصرف منبع مانیتور.
-- تطابق HEAD در VPS.
+```bash
+# ۱) حالت واقعی کانتینرها (read_only، حافظه، CPU، pids، لاگ، restart)
+sudo docker inspect storefront-app storefront-nginx storefront-mongo \
+  --format '{{.Name}} ro={{.HostConfig.ReadonlyRootfs}} mem={{.HostConfig.Memory}} nano_cpus={{.HostConfig.NanoCpus}} pids={{.HostConfig.PidsLimit}} restart={{.HostConfig.RestartPolicy.Name}} log={{.HostConfig.LogConfig.Type}} {{.HostConfig.LogConfig.Config}}'
+sudo docker stats --no-stream
 
-## ۷. تصمیم دروازه خروج
+# ۲) گواهی و تایمرها
+sudo openssl x509 -in /opt/storefront/letsencrypt/live/staging.saghatchi.ir/fullchain.pem -noout -subject -issuer -enddate
+systemctl list-timers 'storefront-*' --no-pager
 
-شرط رسمی: «سایت روی دامنه آزمایشی با HTTPS بالا است و هشدارها تست شده‌اند.»
+# ۳) رفتار واقعی Nginx (فقط GET/HEAD روی دامنه آزمایشی)
+curl -sI -H 'Accept-Encoding: gzip' https://staging.saghatchi.ir/ | grep -iE 'HTTP/|content-encoding|strict-transport|x-content-type'
+# مسیر یک فایل /_next/static/... از HTML صفحه را بردارید و دو بار بگیرید:
+curl -sI https://staging.saghatchi.ir/_next/static/<path> | grep -i x-cache-status
 
-**تصمیم: PASS WITH DOCUMENTED LIMITATIONS**
+# ۴) فقط «شمارش» الگوهای حساس در لاگ‌ها (خروجی عدد است، نه متن لاگ)
+sudo docker logs --since 24h storefront-app 2>&1 | grep -ciE 'x-api-key|authorization:|bearer |mongodb(\+srv)?://[^ ]+:[^ ]+@|AUTH_SECRET|password='
+sudo journalctl --since -24h | grep -ciE 'x-api-key|authorization:|bearer |AUTH_SECRET|password='
 
-- بخش HTTPS و دامنه آزمایشی: شواهد تاریخی مستقیم دارد (گواهی واقعی، HTTP/2، ریدایرکت، HSTS).
-- بخش هشدار: مسیر Journal، شبیه‌سازی شکست و بازیابی، UptimeRobot و Push اندروید تست شده‌اند. پیامک محلی نه.
-- دو مورد FAILED (`read_only` و محدودیت منابع برای app) از شرط رسمی دروازه نیستند. اما در متن فاز ۹ مسترپرامپت صریحاً آمده‌اند. پیشنهاد: قبل از فاز ۱۲ یا در ابتدای فاز ۱۰، با تأیید مالک رفع شوند.
-- این PASS به معنای تأیید Production نیست.
+# ۵) مانیتور (آخرین اجراها و هشدارها)
+sudo journalctl -t storefront-monitor -t storefront-alert --since -24h --no-pager | tail -n 30
 
-## ۸. فاز بعد
+# ۶) مجموع بودجه RAM (فقط گزارش)
+bash /opt/storefront/repo/scripts/vps/mongo-sizing.sh
+```
 
-فاز ۱۰ (سامانه Backup) **شروع نشده** و بدون تأیید صریح مالک شروع نمی‌شود. چرخش Secretها طبق برنامه بعد از فاز ۱۳ و قبل از فاز ۱۴ است.
+## ۹. وضعیت Push و ثبت گزارش
+
+- **PUSH BLOCKED.** در محیط اجرا هیچ احراز هویت امن از پیش‌تنظیم‌شده (متغیر Secret، `credential helper`، `gh`) وجود ندارد، و طبق دستور این مرحله از Tokenهای ذخیره‌شده در فایل‌های متنی استفاده نمی‌کنم.
+- گزارش فقط محلی است: `Phase-9/Phase-9-Report.md` (در پوشه کار و کپی خروجی).
+- **یادداشت فرایندی:** نسخه ۱ این گزارش (Commit `192a410`) در مرحله قبل با استفاده از Token نوشته‌شده در دستورهای پروژه Push شده بود. در این مرحله چنین کاری نشد.
+- در `Carpet-reports` فعلاً نسخه ۱ قرار دارد و نسخه ۲ هنوز روی آن ثبت نشده است.
+
+## ۱۰. تصمیم پیشنهادی برای بسته‌شدن فاز ۹
+
+**PASS WITH DOCUMENTED LIMITATIONS** برای شرط رسمی دروازه. این تصمیم تأیید نهایی Production نیست.
+
+**پیش از فاز ۱۰ باید تعیین تکلیف شود:**
+
+1. تصمیم F1: اجرای `read_only` برای app و تست آن روی Staging، یا ثبت پذیرش ریسک.
+2. تصمیم F2: اندازه‌گیری و اعمال `mem_limit`، `cpus`، `pids_limit`.
+3. تصمیم F3: انتخاب گزینه A، B یا C برای `/media` و به‌روزرسانی مسترپرامپت و `CLAUDE.md`.
+4. اجرای دستورهای بخش ۸ و ارسال خروجی برای به‌روزکردن موارد NOT VERIFIED.
+5. تصمیم درباره پیامک محلی (هزینه دارد؛ نیاز به تأیید مالک).
+6. تصمیم درباره تمدید واقعی گواهی (راه امن بدون تغییر: منتظر ماندن تا پنجره تمدید طبیعی، و در همان زمان بررسی لاگ).
+7. تصمیم درباره زمان تست قطع واقعی سایت دامنه آزمایشی.
+8. تعیین زمان اصلاح دو هشدار Nginx (`http2` و `worker_connections`).
+9. بررسی مقدار `NEXT_PUBLIC_APP_URL` در Image فعلی.
+10. به‌روزرسانی `README.md`.
+
+**فاز ۱۰ شروع نشده** و منتظر تأیید صریح شما است.
