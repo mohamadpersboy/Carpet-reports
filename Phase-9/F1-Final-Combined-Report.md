@@ -1,8 +1,18 @@
 # F1 — گزارش نهایی یکپارچه (Claude + تست‌های VPS با راهنمایی ChatGPT)
 
+> **بازنگری (۱۰ دسامبر ۲۰۲۶):** نسخه‌ی قبلی این گزارش نوشته بود نتیجه‌ی CI برای Commit `05c54e6` (از جمله Job `mongo-compose`) دیده نشده است. این ادعا اصلاح شد. مالک Run را بررسی کرد و من هم صفحه‌ی Summary همان Run را مستقیم باز کردم و با گفته‌ی او تطبیق دادم. جزئیات در بخش A.۴ است. فقط وضعیت CI برای `05c54e6` عوض شد. وضعیت CI برای Commitهای دیگر و همه‌ی شواهد VPS بدون تغییر ماند.
+
 تاریخ: ۱۰ دسامبر ۲۰۲۶ — Repository برنامه: `mohamadpersboy/storefront`، شاخه `docker-migration`.
 
 **وضعیت F1: PARTIAL (جزئی).** مسیر اصلی «اجرای واقعی اپ با فایل‌سیستم فقط‌خواندنی + `isrFlushToDisk=false` + MongoDB مستقل» روی VPS برای صفحه اصلی پیش رفته و سالم گزارش شده است. اما چند تست از برنامه ده‌گانه‌ی F1 اجرا یا گزارش نشده‌اند (بخش ۴). تصمیم بستن F1 با مالک پروژه است. F2، F3 و فاز ۱۰ شروع نشده‌اند.
+
+## خلاصه‌ی سه‌دسته‌ای
+
+| دسته | چه چیزی | منبع | توضیح |
+|---|---|---|---|
+| **تست‌های CI** (GitHub Actions، Runner مجازی، Docker و Mongo واقعی روی Runner) | Run `48506574285` برای `05c54e6`: پنج Job همگی موفق | مالک + بازبینی Summary توسط Claude | **VPS نیست.** لینک: https://github.com/mohamadpersboy/storefront/actions/runs/48506574285 |
+| **Runtime روی VPS** (Staging واقعی) | `read_only`، `isrFlushToDisk=false`، Mongo `rs0`، Restart اپ، قطع و وصل Mongo برای صفحه‌ی اصلی | مالک (ChatGPT-guided) | شواهد در `F1-ChatGPT-Runtime-Test-Report.md`. **جایگزین CI نیست و CI جایگزین آن نیست.** |
+| **NOT TESTED / NOT VERIFIED** | تست‌های باقی‌مانده | — | بخش ۷؛ هیچ‌کدام با موفقیت CI بسته نشده‌اند. |
 
 ## ۰. نقشه گزارش‌ها در `Phase-9/`
 
@@ -45,22 +55,45 @@
 | ESLint | بدون خطا (روی `b5ba019` و `05c54e6`) |
 | Typecheck | بدون خطا |
 | Vitest روی `b5ba019` | 1154 موفق، 3 Skip، 0 ناموفق (شامل ۴ تست جدید `isr-flush-config`) |
-| Vitest روی `05c54e6` | 1165 موفق، 3 Skip، 0 ناموفق (شامل ۱۱ تست جدید `mongo-bootstrap-auth`) |
+| Vitest روی `05c54e6` (محلی Claude) | 1165 موفق، 3 Skip، 0 ناموفق (شامل ۱۱ تست جدید `mongo-bootstrap-auth`). همین عدد در Job `quality` در CI هم ثبت شده (بخش A.۴). |
 | `next build` بدون Arg | موفق؛ `required-server-files.json`: `isrFlushToDisk = true`؛ `.next/server/app` حدود ۲۰ MB |
 | `next build` با `ISR_FLUSH_TO_DISK=0` | موفق؛ `isrFlushToDisk = false`؛ در مقایسه‌ی دو Config فقط همین کلید فرق داشت |
 | `staging-setup.sh` | روی پوشه‌ی ساختگی (بدون Secret واقعی) شامل حالت‌های منفی و اجرای دوباره، موفق |
 | Regression تست `tryAuth` روی کد **قدیمی** | ۴ تست رد (۴، ۵، ۹، ۱۰) و ۷ تست قبول؛ روی کد اصلاح‌شده هر ۱۱ قبول |
 
-**تست‌های Skip:** ۳ تست Skip در Vitest. در این F1 تحلیل نشدند؛ از فازهای قبلی شناخته‌شده‌اند.
+**تست‌های Skip:** ۳ تست Skip در Vitest مربوط به `get-or-create-cart.integration.test.ts` هستند. در CI همین سه تست در Job `integration` به‌صورت `cart-integration` اجرا و موفق شده‌اند (۳ از ۳).
 
 ## A.۴ وضعیت GitHub Actions
 
+### نتیجه‌ی مستند: Run `48506574285` برای Commit `05c54e6` (فقط همین Commit)
+
+- لینک: https://github.com/mohamadpersboy/storefront/actions/runs/48506574285
+- Workflow «CI (migration)» (`ci.yml`)، Run شماره ۴۳، Trigger: push روی `docker-migration`، ۱۰ دسامبر ۲۰۲۶. **وضعیت کلی: Success**، مدت ۱۳ دقیقه و ۲۷ ثانیه.
+- **منبع و میزان بازبینی:** مالک نتیجه‌ی Run را اعلام کرد. من صفحه‌ی Summary همین Run را (بدون ورود به حساب) باز کردم و فهرست Jobها، وضعیت کلی، مدت‌ها و Annotationها را با گفته‌ی او تطبیق دادم. **لاگ مرحله‌به‌مرحله‌ی هر Job را ندیدم** (برای کاربر وارد‌نشده بسته است). پس نتیجه‌ی هر Job از وضعیت کلی Success (یک Run فقط وقتی Success است که همه‌ی Jobها موفق باشند) و Annotationها و گفته‌ی مالک آمده است.
+
+| Job | نتیجه | مدت | آنچه در Summary قابل‌مشاهده است |
+|---|---|---|---|
+| `quality` | SUCCESS | 3m 8s | تست Unit: ۱۳۶ فایل، ۱۱۶۸ تست، ۱۱۶۵ موفق، ۰ ناموفق، ۳ Skip. (با شمارش محلی Claude روی همان Commit یکی است.) |
+| `integration` | SUCCESS | 1m 36s | Integration: ۹ فایل، ۵۲ تست، همه موفق. `cart-integration`: ۳ تست، همه موفق. تست‌های Integration با MongoDB واقعی روی Runner (طبق گفته‌ی مالک، Replica Set تک‌نود). |
+| `edge` | SUCCESS | 43s | فقط یک هشدار منسوخ‌شدن Node 20 برای یک Action دیده می‌شود. شمارش تست در Annotation نیست. |
+| `mongo-compose` | SUCCESS | 4m 29s | مرحله‌ی End-to-End Compose: خلاصه‌ی Annotation با `RESULT: ALL CHECKS PASSED` (Hardening: بدون پورت منتشرشده، شبکه‌ی internal، uid 999، `cap_drop`، `read_only`، Auth، KeyFile، `rs0` با PRIMARY، دسترسی ناشناس رد می‌شود) و Persistence (Restart، Stop/Start، SIGKILL، ساخت دوباره‌ی کانتینر). تمرین Dump/Restore: ۴۳ کالکشن و ۱۰۷۸ سند `IDENTICAL`، تست منفی خرابی را تشخیص داد، `REHEARSAL RESULT: SUCCESS`. |
+| `image` | SUCCESS | 10m 11s | در Annotationها: E2E (`passed=1 failed=0`؛ OTP، سبد، Checkout، پرداخت آنلاین، حساب و سفارش‌ها)، Load (صفحه‌ی اصلی ISR: ۲۵۱۶ req/s، p99=9ms، بدون non-2xx؛ API سبد: ۶۵۵ req/s، p99=26ms، بدون خطا)، `isr`: `B samples: strict_empty=0/20 control_v1=6/20`، اندازه‌ی Image ۱۱۳ MB، Publish به `ghcr.io/mohamadpersboy/storefront:05c54e6…`. گام‌های اسکن Image و Runtime Smoke طبق گفته‌ی مالک گذرانده شده‌اند؛ لاگ آن‌ها را ندیدم. |
+
+**Annotationهای غیرمسدودکننده:** ۳ تست Skip (`get-or-create-cart.integration.test.ts`) که در Job `integration` به‌صورت `cart-integration` اجرا و موفق شده‌اند؛ چهار هشدار Lint داکر درباره‌ی `ENV` در `Dockerfile` خط ۳۶ (`SecretsUsedInArgOrEnv` برای `SMS_IR_API_KEY`، `FTP_PASSWORD`، `OTP_HASH_SECRET`، `AUTH_SECRET`)؛ یک هشدار Node 20. اینکه این `ENV`ها فقط مقدارهای ساختگیِ Build هستند طبق خواندن قبلی Dockerfile است و در این بازبینی دوباره راستی‌آزمایی نشد.
+
+### مرز این نتیجه
+
+- **فقط** برای Commit `05c54e6` و Run بالاست. به `b5ba019` یا Workflow دیگر (مثلاً `staging-image.yml`) تعمیم داده نشده.
+- این Run روی Runner گیت‌هاب اجرا شده است، **نه روی VPS**. Job `mongo-compose` یک Mongo جدا روی Runner است. Image منتشرشده‌ی `05c54e6` (Tag کامل SHA) در شواهد VPS ما اجرا نشده؛ Staging از Image `staging-isr0-b5ba019…` استفاده کرد.
+- در Annotationهای دیده‌شده تصریح نشده که اجرای **دوباره‌ی** `bootstrap.js` (Idempotency) در CI تست شده است. پس این مورد از این Run نتیجه نمی‌گیرد و روی VPS هم NOT VERIFIED می‌ماند.
+
+### وضعیت CI برای بقیه‌ی Commitها و Workflowها
+
 | مورد | وضعیت | منبع و توضیح |
 |---|---|---|
-| CI کامل (۵ Job) روی `f45c923` | موفق | گزارش `Phase-9-Implementation-Report.md` و بررسی عمومی API در نشست‌های قبلی |
-| `ci.yml` روی `b5ba019` و `05c54e6` | **NOT VERIFIED** | API عمومی GitHub از Sandbox Rate-limit شد؛ نتیجه را ندیدم |
-| Job `mongo-compose` (Bootstrap روی Docker و mongosh واقعی) روی `05c54e6` | **NOT VERIFIED** | وضعیت‌اش دیده نشد |
-| `staging-image.yml` روی `b5ba019` | **استنباط، نه مشاهده** | Image `staging-isr0-b5ba019…` روی GHCR وجود دارد و روی VPS اجرا شده (گزارش مالک). طبق تعریف Workflow، Push آخرین مرحله است و فقط بعد از Assert (`isrFlushToDisk=false`)، Trivy، `runtime-smoke.sh` و `readonly-smoke.sh` اجرا می‌شود. پس احتمالاً این گیت‌ها سبز بوده‌اند. برای قطعیت باید تب Actions دیده شود. |
+| `ci.yml` روی `f45c923` | موفق | `Phase-9-Implementation-Report.md` و بررسی عمومی API در نشست‌های قبلی |
+| `ci.yml` روی `b5ba019` | **NOT VERIFIED** | شاهدی دیده نشد و به آن تعمیم نمی‌دهم |
+| `staging-image.yml` روی `b5ba019` | **استنباط، نه مشاهده** (بدون تغییر) | Image `staging-isr0-b5ba019…` روی GHCR وجود دارد و روی VPS اجرا شده (گزارش مالک). طبق تعریف Workflow، Push آخرین مرحله است و بعد از Assert، Trivy، `runtime-smoke.sh` و `readonly-smoke.sh` می‌آید. برای قطعیت باید تب Actions همان Run دیده شود. |
 
 ## A.۵ آنچه Claude اجرا نکرد
 
@@ -111,13 +144,14 @@
 1. **آزمون قطع Mongo احتمالاً `ISR_STRICT` را نیازموده است.** صفحه اصلی `revalidate = 60` دارد. درخواست مرجع قبل از قطع `STALE` بود، یعنی بازتولید پس‌زمینه شروع شد. سه `HIT` بعدی احتمالاً داخل همان پنجره‌ی ۶۰ ثانیه‌ای بوده‌اند. `ISR_STRICT` وقتی مهم می‌شود که Next بعد از انقضای پنجره، هنگام قطع DB، بازتولید کند. مدت قطع در گزارش نیست.
 2. **هدرها صحت محتوا را ثابت نمی‌کنند.** Image با Mongo ساختگی Build شده و صفحات Build-time داده‌ی خالی دارند. فقط وضعیت و هدر بررسی شده، نه بدنه. با `isrFlushToDisk=false` کش فقط در حافظه است. پس بعد از Restart نخستین پاسخ `STALE` از نسخه‌ی Build-time می‌آید. اینکه محتوای درست در Staging بازتولید می‌شود ثابت نشده. این همان ریسک ثبت‌شده در `F1-Discovery-Report.md` است و همچنان باز است.
 3. **`read_only` فقط برای مسیر اجراشده تأیید شده.** بدون `docker diff` و بدون جست‌وجوی لاگ برای `EROFS` / `Failed to write`، نبود نوشتن ناموفق ثابت نشده. مسیرهای Upload و Image Optimizer اجرا نشده‌اند.
-4. **ترتیب Bootstrap و `git pull` معلوم نیست.** VPS روی `05c54e6` است ولی Image از `b5ba019` ساخته شده. `bootstrap.js` از مخزن روی VPS خوانده می‌شود، نه از Image. اگر Bootstrap بعد از Pull اجرا شده باشد، نسخه‌ی اصلاح‌شده روی mongosh واقعی اولین اجرای موفق خود را دیده است. اجرای دوباره (Idempotency) در گزارش نیست.
+4. **ترتیب Bootstrap و `git pull` معلوم نیست.** VPS روی `05c54e6` است ولی Image از `b5ba019` ساخته شده. `bootstrap.js` از مخزن روی VPS خوانده می‌شود، نه از Image. اگر Bootstrap بعد از Pull اجرا شده باشد، نسخه‌ی اصلاح‌شده روی mongosh واقعی اولین اجرای موفق خود را دیده است. اجرای دوباره (Idempotency) در گزارش نیست. (CI برای `05c54e6` اجرای Bootstrap را روی mongosh واقعی روی Runner گذرانده؛ آن شاهد CI است، نه VPS.)
 
 ## ۶. تناقض‌ها و موارد قدیمی (چیزی بی‌صدا حذف نشده)
 
 | گزارش قبلی | چه گفته | وضعیت نهایی و دلیل |
 |---|---|---|
 | `F1-Discovery-Report.md` (نسخه اول) | مسیر نوشتن ISR را `/app/.next/server/app` ثبت کرده بود | **اصلاح شد** در همان فایل (بخش ۱۱): مسیر واقعی `/app/.next/server/route-cache` است. دلیل: `docker diff` از کانتینر Production. |
+| نسخه‌ی قبلی همین گزارش | «نتیجه‌ی CI برای `05c54e6` و Job `mongo-compose` دیده نشده (NOT VERIFIED)» | **اصلاح شد.** Run `48506574285` (https://github.com/mohamadpersboy/storefront/actions/runs/48506574285) با پنج Job موفق مستند شد (A.۴). دلیل ادعای قبلی: Rate-limit API در Sandbox؛ نه ناموفق‌بودن CI. |
 | `Phase-9-Implementation-Report.md` | «Status: PARTIAL (nothing run on the VPS)» و `HSTS_MAX_AGE=0` | **قدیمی.** بعداً روی VPS گواهی واقعی صادر و HSTS مرحله‌ای تا ۳۱۵۳۶۰۰۰ بالا رفت (`Phase-9-Report-v3.md`). فایل اصل حفظ شده. |
 | `Phase-9-Report.md` (v2) | «۳۹ تست CI برای Nginx» | **شمارش من ناقص بود.** Implementation Report می‌گوید nginx runtime ‏۴۴/۴۴. دوباره شمردم: ۳۷ خط `t "…"` که ظاهراً بخشی از Assertهای دیگر را نمی‌گیرد. عدد مرجع ۴۴/۴۴ است (خروجی Runner، توسط من دوباره اجرا نشد). |
 | v2 و v3 | تطابق HEAD در VPS با `f45c923`: NOT VERIFIED | **به‌روز شد:** مالک می‌گوید کد روی VPS `05c54e6` است. این فقط مخزن کد روی VPS را نشان می‌دهد، نه Tag کانتینرهای Production. |
@@ -129,7 +163,9 @@
 
 **NOT TESTED:** Image Optimizer، آپلود FTP Staging، OTP واقعی، سفارش و پرداخت Sandbox، صفحات و APIهای وابسته به Query تازه MongoDB هنگام قطع.
 
-**NOT VERIFIED:** بازتولید ISR هنگام قطع DB، `ISR_STRICT`، صحت محتوای صفحه بعد از Restart، نبود `EROFS` و خطای نوشتن در لاگ، `docker diff` و `tmpfs /tmp`، رفتار sharp/libvips در `/tmp`، دست‌نخورده‌بودن Production (شاهدی ارائه نشده)، Idempotency اجرای دوباره‌ی Bootstrap، ترتیب Pull و Bootstrap، نتیجه‌ی `ci.yml` و Job `mongo-compose` روی `b5ba019` و `05c54e6`، نتیجه‌ی `staging-image.yml` (فقط استنباط).
+**نکته:** موفقیت CI (A.۴) هیچ‌کدام از موارد زیر را نمی‌بندد؛ آن‌ها Runtime روی VPS هستند.
+
+**NOT VERIFIED:** بازتولید ISR هنگام قطع DB، `ISR_STRICT`، صحت محتوای صفحه بعد از Restart، نبود `EROFS` و خطای نوشتن در لاگ، `docker diff` و `tmpfs /tmp`، رفتار sharp/libvips در `/tmp`، دست‌نخورده‌بودن Production (شاهدی ارائه نشده)، Idempotency اجرای دوباره‌ی Bootstrap، ترتیب Pull و Bootstrap، نتیجه‌ی `ci.yml` روی `b5ba019`، نتیجه‌ی `staging-image.yml` (فقط استنباط).
 
 **ثابت‌شده نیست و در کنار آن باز است:** F2 (سقف منابع Production)، F3 (کش `/media`)، پیامک محلی و قطع واقعی سایت (از گزارش‌های قبلی).
 
@@ -139,6 +175,8 @@
 - در این گزارش‌ها Secret، رمز، Token یا مقدار محرمانه‌ای نیست. نام کاربرهای Mongo (`stg_*`) و مسیرها فقط شناسه هستند.
 - این کار فقط مستندسازی بود: به مخزن `storefront` و VPS دست نخورد.
 
-## ۹. قدم بعد
+## ۹. وضعیت F1 و Phase 9، قدم بعد
 
-تصمیم بستن F1 (یا درخواست تست‌های باقی‌مانده) با مالک است. F2 و فاز ۱۰ بدون تأیید صریح شروع نمی‌شوند.
+- **F1 همچنان PARTIAL است.** دلیل: چند تست ده‌گانه‌ی Runtime روی VPS اجرا یا گزارش نشده‌اند (بخش ۴ و ۷)، و موفقیت CI آن‌ها را جایگزین نمی‌کند. فقط اگر همه‌ی موارد دروازه‌ی خروج F1 با شواهد واقعی پوشش داده شوند، تغییر وضعیت پیشنهاد می‌شود. تغییر وضعیت با مالک است.
+- **تکمیل F1 به معنی تکمیل Phase 9 نیست.** Phase 9 در مسترپرامپت شامل Compose، Nginx، SSL و Monitoring در محیط Production است؛ F1 فقط یکی از موارد باز آن است (همراه F2 و F3 و مواردی که در `Phase-9-Report-v3.md` آمده).
+- F2، F3 و Phase 10 مجوز شروع ندارند و بدون تأیید صریح مالک شروع نمی‌شوند.
