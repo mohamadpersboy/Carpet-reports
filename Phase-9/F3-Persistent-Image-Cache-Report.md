@@ -1,6 +1,6 @@
 # Phase 9 — F3: Persistent Next.js Image Cache — گزارش پیاده‌سازی
 
-**وضعیت: IMPLEMENTED — PENDING STAGING VERIFICATION (F3 هنوز PASS نیست).**
+**وضعیت: PASS (تست ایزوله Staging روی VPS) — با دو مورد NOT VERIFIED باقی‌مانده.**
 Commit: `d6537f9` روی `docker-migration`. به `main` و Production دست نخورده.
 
 ## فایل‌های تغییرکرده
@@ -65,3 +65,16 @@ PORT=3197 bash /opt/storefront/repo/scripts/ci/image-cache-volume-test.sh $IMG
 اجرای `update.sh` روی Production تا تأیید جداگانه مالک انجام نشود.
 
 > تا موفقیت Staging، F3 را PASS اعلام نکنید.
+
+## نتیجه آزمایش Staging (اجرا توسط مالک روی VPS)
+- Image: `ghcr.io/mohamadpersboy/storefront:d6537f9cd7bd99a4b5419be0d60bb0ba7ea0f4a6`، Branch `docker-migration` (Fast-forward از `05c54e6`).
+- `image-cache-volume-test.sh`: **PASS=16 FAIL=0** (بررسی‌های ۰۰ تا ۱۵؛ تعداد درست ۱۶ است، نه ۱۵).
+- اثبات‌شده: Volume خام root است و uid 1001 نمی‌نویسد؛ Init با CAP_CHOWN مالکیت 1001:1001 می‌دهد و Idempotent است؛ MISS→HIT؛ بعد از Recreate اولین درخواست HIT و فایل‌ها بدون تغییر؛ بدون Volume بعد از Recreate MISS؛ فقط `/app/.next/cache/images` Mount شده و `server/app` و `static` سالم‌اند.
+- Production در این آزمایش دست نخورد.
+
+## NOT VERIFIED (باقی‌مانده)
+1. `docker compose up -d app` واقعی روی Production (ترتیب `app-cache-init` → `app`)؛ تست، پرچم‌های Init را شبیه‌سازی کرد نه خود Compose را.
+2. Rollback واقعی با Volume موجود و دو Tag متفاوت؛ Optimizer با تصاویر واقعی ParsPack.
+
+## تصمیم‌های باز
+سقف `maximumDiskCacheSize` (پیشنهاد ۱ GB) و تعارض F1-B با F3 (بخش بالا).
