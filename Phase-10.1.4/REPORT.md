@@ -1,18 +1,18 @@
-# Phase 10.1.4 — Local Backup Safety and Recovery
+# Phase 10.1.4 — Local Backup Verification
 
-**Result:** implementation and CI verification passed. This report records local-backup test evidence only; it does not authorize or claim a production/VPS backup.
+**Outcome:** local implementation and GitHub Actions CI gates passed. This phase report does not claim that a production backup was taken or that disaster recovery has been proven.
 
-## Scope and source revision
+## Source revision
 
-- Source repository: `mohamadpersboy/storefront`
+- Repository: `mohamadpersboy/storefront`
 - Branch: `docker-migration`
 - Final commit: [`f4aad71b47bf4ecaa5ec813130ae04dbd07e6ade`](https://github.com/mohamadpersboy/storefront/commit/f4aad71b47bf4ecaa5ec813130ae04dbd07e6ade)
-- Parent commit: `2c5d834`
+- Parent: `2c5d834`
 - CI run: [49461857550 — CI (migration)](https://github.com/mohamadpersboy/storefront/actions/runs/49461857550)
 
-## CI verification
+## CI results
 
-**VERIFIED — all six jobs completed successfully** for the final commit:
+**VERIFIED — all six jobs completed successfully:**
 
 | Job | Result |
 |---|---|
@@ -23,55 +23,48 @@
 | `mongo-compose` | PASS |
 | `image` | PASS |
 
-The `backup-local` job log confirms the harness detected uninspectable same-user processes on the hosted runner, re-ran the suite through the dedicated unprivileged-account path, and completed with:
+The `backup-local` job completed with:
 
 ```
 BACKUP TEST RESULT: PASS (38 test groups, 0 skipped)
 ```
 
-The log also confirms ShellCheck passed and the real GPG executable was used for the lock-inheritance test. The complete CI run, not only the backup job, concluded successfully.
+The CI log also confirms the backup test harness completed its supported unprivileged execution path. The full workflow run concluded successfully.
 
-## Implementation and safety properties recorded by the source documentation
+## Additional results recorded for this handoff
 
-- Process-group state is three-valued: `ALIVE`, `DEAD`, and `UNKNOWN`. Only positively established `DEAD` permits cleanup.
-- An unsuccessful or incomplete process-table inspection is not treated as proof that a process is dead.
-- Recovery scanning distinguishes `UNUSED`, `IN_USE`, and `INCONCLUSIVE`; only `UNUSED` permits recovery.
-- Recovery is not based on process age or stale PID heuristics.
-- The execution lock is inherited through the child process chain. An independent work-directory scan is retained as defence in depth if lock inheritance is lost.
-- Unconfirmed process state fails closed: no cleanup, move, or publication is allowed.
-- The supported execution model is a dedicated non-root service account. Same-user non-dumpable daemons can make recovery inconclusive.
+The handoff reports:
+- Five consecutive successful local suite executions and two direct non-root executions.
+- Seven mutation cases detected.
+- Lint, typecheck, build, ShellCheck, Gitleaks and `git diff --check` passed.
+- `npm test`: 1,167 passed and 3 pre-existing skips.
 
-## Additional test evidence supplied for this handoff
+These additional local results are recorded as supplied in the handoff; they were not independently re-run while preparing this report.
 
-The handoff records five consecutive successful local suite executions, two direct non-root executions, seven detected mutation cases, and successful lint/typecheck/build/test/security checks. These are recorded as supplied results and were not independently re-run while preparing this report.
+## Separate Vercel status
 
-The handoff reports `npm test`: 1,167 passed and 3 pre-existing skips; Gitleaks found no leak. These are likewise handoff-reported rather than newly executed in this reporting step.
+**FAILURE — cause UNKNOWN.**
 
-## Vercel status
-
-**FAILURE — unresolved; cause UNKNOWN.**
-
-GitHub's combined commit status for the final commit contains a failing `Vercel` status:
+The combined status for the final commit reports a failing Vercel check:
 [deployment status](https://vercel.com/mohamadpersboy1/storefront/9umFtWuj5EHrThR6BL2PpKQ4SZMV).
 
-The failure details require Vercel team authorization. No team-access change was made, and no deployment settings were modified. The GitHub Actions CI run is green; that does not make the separate Vercel status green.
+The GitHub Actions workflow is green, but this separate Vercel status is not. Its failure details require Vercel team authorization. No access settings or deployment configuration were changed.
 
-## Remaining limitations and explicit non-claims
+## Scope boundaries
 
-- **NOT VERIFIED:** execution on the target Ubuntu VPS.
-- **NOT VERIFIED:** Docker/MongoDB production data path and a real VPS backup.
-- **NOT VERIFIED:** restore rehearsal and recoverability of a real backup.
-- **NOT VERIFIED:** remote upload, retention, scheduling, alerting, and image/configuration backup; these are outside this local-backup implementation.
-- A local backup on the same physical disk is not an independent disaster-recovery copy.
-- A lost decryption private key can make encrypted backups unrecoverable.
-- A same-user non-dumpable daemon may cause recovery to return inconclusive; this is a documented operational constraint.
+- **NOT VERIFIED:** operation on the target VPS.
+- **NOT VERIFIED:** a real backup using production data.
+- **NOT VERIFIED:** restore rehearsal and end-to-end recoverability.
+- Remote backup destinations, retention, scheduling, alerting, and image/configuration backup are not part of this local implementation.
+
+No VPS operation, production backup, or Phase 10.2 work was started.
 
 ## Gate decision
 
-- Final source commit present on `docker-migration`: **VERIFIED**.
-- Final GitHub Actions run and all six jobs: **PASS / VERIFIED**.
-- Backup-local CI suite: **PASS — 38 groups, 0 skips**.
+- Final source commit: **VERIFIED**.
+- GitHub Actions CI, all six jobs: **PASS / VERIFIED**.
+- `backup-local`: **PASS — 38 groups, 0 skips**.
+- Report publication to this repository: **VERIFIED** after fetching the published file from `main`.
 - Vercel combined status: **FAILURE / cause UNKNOWN**.
-- Report publication: **VERIFIED** — this report was fetched successfully from `main` after the publishing commit.
 
-**Phase 10.1.4 local-code and CI criteria are satisfied.** The Vercel failure remains separately unresolved and must not be described as a successful deployment. No VPS operation, Phase 10.2 work, or production backup was started.
+**Phase 10.1.4 local-code, CI, and report-publication gates are satisfied.** The Vercel failure remains separately unresolved and is not represented as a successful deployment.
