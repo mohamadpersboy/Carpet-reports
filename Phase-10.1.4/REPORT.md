@@ -72,6 +72,6 @@ The failure details require Vercel team authorization. No team-access change was
 - Final GitHub Actions run and all six jobs: **PASS / VERIFIED**.
 - Backup-local CI suite: **PASS — 38 groups, 0 skips**.
 - Vercel combined status: **FAILURE / cause UNKNOWN**.
-- Report publication: to be verified by the resulting repository commit.
+- Report publication: **VERIFIED** — this report was fetched successfully from `main` after the publishing commit.
 
 **Phase 10.1.4 local-code and CI criteria are satisfied.** The Vercel failure remains separately unresolved and must not be described as a successful deployment. No VPS operation, Phase 10.2 work, or production backup was started.
