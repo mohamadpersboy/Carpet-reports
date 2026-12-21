@@ -55,8 +55,10 @@ CI: [اجرای کامل Workflow](https://github.com/mohamadpersboy/storefront/
 | Trivy Scan و Gate | موفق |
 | Runtime Smoke | موفق |
 | F3 Image-cache Volume | موفق |
-| نصب وابستگی‌های E2E و Playwright | در حال اجرا هنگام ثبت گزارش |
-| E2E، ISR، Cron و انتشار GHCR | هنوز اجرا نشده؛ وابسته به تکمیل مرحله قبل |
+| نصب وابستگی‌های E2E و Playwright | موفق |
+| E2E smoke روی Image واقعی | موفق |
+| ISR / ISR_STRICT روی Image واقعی و MongoDB واقعی | در حال اجرا هنگام به‌روزرسانی گزارش؛ هنوز نتیجه نهایی ثبت نشده |
+| Cron + warm-up و انتشار GHCR | در صف؛ وابسته به تکمیل ISR |
 
 ## ۴. محدوده‌ای که عمداً اجرا نشد
 
@@ -71,4 +73,4 @@ CI: [اجرای کامل Workflow](https://github.com/mohamadpersboy/storefront/
 
 ## ۶. نتیجه نهایی این مرحله
 
-تغییرات کد و تست‌های اصلی موفق‌اند. Gate نهایی Image در زمان ثبت این گزارش هنوز در مرحله نصب وابستگی‌های Playwright بود؛ بنابراین E2E/ISR/Cron و انتشار Image را موفق اعلام نمی‌کنیم. این گزارش پس از تعیین نتیجه آن Gate باید به‌روزرسانی شود.
+تغییرات کد و تست‌های اصلی موفق‌اند. Docker Build، Trivy، Runtime Smoke، F3 Volume و E2E موفق‌اند. فقط ISR/ISR_STRICT هنوز در حال اجراست؛ Cron و انتشار GHCR تا تکمیل آن در صف مانده‌اند. بنابراین Gate نهایی Image هنوز بسته نشده است.
