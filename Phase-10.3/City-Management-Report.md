@@ -24,8 +24,7 @@
 
 ## NOT VERIFIED
 
-- اجرا روی دیتابیس Production
-- اجرا روی VPS
+- افزودن، ویرایش، غیرفعال و حذف شهر روی سایت اصلی؛ تعداد شهرهای ثبت‌شده
 
 ## ادغام در `docker-migration` (2026-12-23)
 
@@ -34,8 +33,11 @@
 - Lint (صفر خطا)، Typecheck، Build: PASS
 - Unit: 1181 PASS، 3 Skip — Integration (MongoDB 9.0.9 محلی): 58 PASS
 - تست صفحه در Chrome با فایل واقعی: PASS
-- **NOT VERIFIED:** نتیجه CI و انتشار Image در GHCR (از محیط Claude قابل مشاهده نبود)
+- CI روی `9297fb5` به‌خاطر اشغال بودن پورت 443 در Runner شکست خورد؛ تست در `76ab878` اصلاح شد و CI سبز شد (تأیید مالک).
 
-## خطر قبل از Deploy
+## Deploy روی VPS (2026-12-23، خروجی از مالک)
 
-`update.sh` همراه این تغییر، مقاوم‌سازی F1/F2 (Commit `e1b4263`: فایل‌سیستم read-only و محدودیت منابع) را هم Deploy می‌کند. طبق `CLAUDE.md` آن تغییر باید اول روی Staging تست شود. Rollback خودکار همان Compose جدید را استفاده می‌کند، پس مشکل Compose را برنمی‌گرداند.
+- Staging (`staging-isr1-e1b4263`): شروع و Restart سالم، صفحه‌ها `200`، `readonly=true`، صفر خطای نوشتن.
+- سایت اصلی: `76ab878`، `deploy: OK`، `healthy`، `readonly=true`، `mem=1536m`، صفر خطای نوشتن.
+- `/api/v1/cities/manage` بدون ورود: `401`. تعداد استان: 31.
+- اصلاح گزارش قبلی: تنظیمات F1/F2 از قبل با `e1b4263` روی سایت اصلی بود؛ هشدار «Deploy نشده» بر اساس متن قدیمی `CLAUDE.md` بود.
