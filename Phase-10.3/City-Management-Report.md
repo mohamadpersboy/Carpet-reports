@@ -25,4 +25,17 @@
 ## NOT VERIFIED
 
 - اجرا روی دیتابیس Production
-- اجرا روی VPS: این تغییر هنوز در `docker-migration` نیست. ادغام `main` در آن، در سه فایل Conflict دارد: `CLAUDE.md`، `docs/API.md`، `provinces-cities-manager.tsx`
+- اجرا روی VPS
+
+## ادغام در `docker-migration` (2026-12-23)
+
+- Commit: `9297fb5178fafa7487d127c308a04ed7bb15f5e6`؛ سه Conflict حل شد. `main` تغییری نکرد.
+- Import در این Branch فقط `.xlsx` می‌پذیرد (`exceljs`).
+- Lint (صفر خطا)، Typecheck، Build: PASS
+- Unit: 1181 PASS، 3 Skip — Integration (MongoDB 9.0.9 محلی): 58 PASS
+- تست صفحه در Chrome با فایل واقعی: PASS
+- **NOT VERIFIED:** نتیجه CI و انتشار Image در GHCR (از محیط Claude قابل مشاهده نبود)
+
+## خطر قبل از Deploy
+
+`update.sh` همراه این تغییر، مقاوم‌سازی F1/F2 (Commit `e1b4263`: فایل‌سیستم read-only و محدودیت منابع) را هم Deploy می‌کند. طبق `CLAUDE.md` آن تغییر باید اول روی Staging تست شود. Rollback خودکار همان Compose جدید را استفاده می‌کند، پس مشکل Compose را برنمی‌گرداند.
