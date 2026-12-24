@@ -4,7 +4,7 @@
 
 - Branch: `docker-migration`
 - نسخه: `e6adf3d` (نسخه قبلی نصب‌شده: `42982db`)
-- نتیجه CI: در حال اجرا ([اجرا](https://github.com/mohamadpersboy/storefront/actions/runs/51684888513))
+- نتیجه CI: هر شش بخش سبز ([اجرا](https://github.com/mohamadpersboy/storefront/actions/runs/51684888513))
 - نصب روی سایت: NOT VERIFIED
 - تأیید مالک: منتظر
 
