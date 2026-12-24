@@ -3,6 +3,7 @@
 - Branch: `docker-migration`
 - نسخه: `42982db8fc4db3d93ef5f644dedf5bfc97b9d9a3`
 - نتیجه CI: هر شش بخش سبز ([اجرا](https://github.com/mohamadpersboy/storefront/actions/runs/51648099072))
+- نصب: در 2026-12-24 روی سایت نصب شد (خروجی سرور: نسخه `42982db`، وضعیت `healthy`، `ready` و `robots` برابر 200). آزمایش مالک هنوز انجام نشده است.
 
 ## ایرادها
 
