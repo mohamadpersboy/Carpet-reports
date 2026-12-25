@@ -37,7 +37,7 @@
 ## مرحله ۲: FIX-012، پاداش دعوت دوستان
 
 - نسخه: `697ec2e` (کد: `6197151`)
-- نتیجه CI: در حال اجرا
+- نتیجه CI: هر شش بخش سبز ([اجرا](https://github.com/mohamadpersboy/storefront/actions/runs/51691052133))
 - نصب روی سایت: NOT VERIFIED
 - تأیید مالک: منتظر
 
