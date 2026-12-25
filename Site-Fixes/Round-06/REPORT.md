@@ -2,8 +2,8 @@
 
 - Branch: `docker-migration`
 - نسخه: `245cc04` (نسخه قبلی: `6aed594`)
-- نتیجه CI: در حال اجرا: https://github.com/mohamadpersboy/storefront/actions/runs/51860764163
-- نصب روی سایت: انجام نشده
+- نتیجه CI: سبز، روی نسخه `04df1ad` که این Commit را هم دارد: https://github.com/mohamadpersboy/storefront/actions/runs/51861934656 (اجرای جدای `245cc04` با Push بعدی لغو شد)
+- نصب روی سایت: انجام نشده؛ همراه FIX-024 یکجا نصب می‌شود
 - تأیید مالک برای ساخت: 2026-12-25 (اعلان، دکمه و مدل داده تازه)
 
 | شناسه | تغییر | Commit |
