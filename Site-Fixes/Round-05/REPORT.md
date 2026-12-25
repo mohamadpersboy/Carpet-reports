@@ -3,7 +3,7 @@
 - Branch: `docker-migration`
 - نسخه: `23acc72`، داخل نسخه `6aed594` همراه با دور ۴ (نسخه قبلی: `b459afa`)
 - نتیجه CI: سبز، هر ۶ بخش، روی نسخه `6aed594`: https://github.com/mohamadpersboy/storefront/actions/runs/51855014075 (اجرای `23acc72` با Push بعدی لغو شد)
-- نصب روی سایت: NOT VERIFIED (هنوز نصب نشده)
+- نصب روی سایت: 2026-12-25، موفق (خروجی سرور: `deploy: OK`، `warm-up: OK`)
 - تأیید مالک: منتظر
 
 | شناسه | تغییر | Commit |
