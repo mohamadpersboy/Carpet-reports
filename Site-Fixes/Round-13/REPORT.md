@@ -43,7 +43,7 @@
 مالک هر دو را در 2026-12-26 تأیید کرد.
 
 - نسخه: `1d656df`
-- نتیجه CI: در حال اجرا
+- نتیجه CI: موفق، https://github.com/mohamadpersboy/storefront/actions/runs/52005362141
 - نصب روی سایت: NOT VERIFIED
 
 | شناسه | علت ریشه‌ای | اصلاح | Commit |
