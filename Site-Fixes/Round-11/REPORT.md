@@ -3,7 +3,7 @@
 - Branch: `docker-migration`
 - نسخه: `785794f` (نسخه قبلی: `d365951`)
 - نتیجه CI: موفق (هر ۶ Job سبز)، https://github.com/mohamadpersboy/storefront/actions/runs/51945602171
-- نصب روی سایت: `785794f` نصب شده است؛ FIX-030 هنوز نصب نشده است
+- نصب روی سایت: `785794f` و `3459f8f` نصب شده‌اند (خروجی سرور: `deploy: OK`، Warm-up سالم)
 - درخواست مالک: 2026-12-26
 
 | شناسه | علت ریشه‌ای | اصلاح | Commit |
@@ -37,7 +37,7 @@
 - CI: موفق، https://github.com/mohamadpersboy/storefront/actions/runs/51990588928
 - Lint، Typecheck، Build: موفق. Test: ۱۳۳۸ از ۱۳۳۸.
 - مرورگر: مدیر کل در عرض ۳۶۰، ۳۹۰ و ۱۴۴۰ و کارمند در ۳۹۰. سایت در همان پنجره باز شد و کاربر وارد ماند.
-- **NOT VERIFIED:** نصب روی سرور و برنامه نصب‌شده روی گوشی واقعی.
+- **NOT VERIFIED:** برنامه نصب‌شده روی گوشی واقعی.
 - تصویر: `back-to-site.png`
 
 ## آزمایش مالک
