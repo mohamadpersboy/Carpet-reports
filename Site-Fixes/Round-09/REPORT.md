@@ -3,7 +3,7 @@
 - Branch: `docker-migration`
 - نسخه: `d365951` (نسخه قبلی Branch: `b491a29`؛ نسخه نصب‌شده طبق آخرین خروجی: `460af9c`)
 - نتیجه CI: سبز، https://github.com/mohamadpersboy/storefront/actions/runs/51917682341
-- نصب روی سایت: NOT VERIFIED
+- نصب روی سایت: انجام شد، 2026-12-26، نسخه `d365951` (خروجی سرور: `deploy: OK`، Warm-up سالم). آزمایش مالک روی سایت: NOT VERIFIED
 - تأیید مالک: 2026-12-26 (گزینه «رنگ‌های خود تصویر»)
 
 | شناسه | تغییر | Commit |
