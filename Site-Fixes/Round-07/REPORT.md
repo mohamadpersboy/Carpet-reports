@@ -3,7 +3,7 @@
 - Branch: `docker-migration`
 - نسخه: `04df1ad` (نسخه قبلی Branch: `245cc04`، دور ۶)
 - نتیجه CI: سبز، هر ۶ بخش: https://github.com/mohamadpersboy/storefront/actions/runs/51861934656
-- نصب روی سایت: هنوز نصب نشده
+- نصب روی سایت: 2026-12-26، موفق (خروجی سرور: `deploy: OK`، `warm-up: OK`؛ نسخه قبلی: `6aed594`)
 - تأیید مالک: قانون‌ها تأیید شد (2026-12-25). نتیجه روی سایت: منتظر
 
 | شناسه | تغییر | Commit |
