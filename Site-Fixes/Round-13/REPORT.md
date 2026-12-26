@@ -2,7 +2,8 @@
 
 - Branch: `docker-migration`
 - نسخه: `6fb5418`
-- نتیجه CI: در حال اجرا، https://github.com/mohamadpersboy/storefront/actions/runs/51998529140
+- نتیجه CI: موفق روی نسخه `6443fc7` که همه این کار را هم دارد، https://github.com/mohamadpersboy/storefront/actions/runs/51999163830
+- نسخه نصب: `6443fc7`. اجرای CI خود `6fb5418` با Push تازه‌تر، در مرحله ساخت Image لغو شد.
 - نصب روی سایت: NOT VERIFIED
 - درخواست مالک: 2026-12-26
 
