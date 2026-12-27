@@ -2,7 +2,7 @@
 
 - Branch: `docker-migration`
 - نسخه: `c8a3d51` (نسخه نصب‌شده روی سایت: `1d656df`)
-- نتیجه CI: در حال اجرا، https://github.com/mohamadpersboy/storefront/actions/runs/52079747587
+- نتیجه CI: سبز، روی `5afe04d` که این Commit را دارد: https://github.com/mohamadpersboy/storefront/actions/runs/52081666524 (دو اجرای قبلی با Push تازه لغو شدند)
 - نصب روی سایت: NOT VERIFIED
 - درخواست مالک: 2026-12-27
 
