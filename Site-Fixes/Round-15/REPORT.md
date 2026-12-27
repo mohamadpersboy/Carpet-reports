@@ -2,7 +2,8 @@
 
 - Branch: `docker-migration`
 - نسخه: `45f8ffd`
-- نتیجه CI: در حال اجرا، https://github.com/mohamadpersboy/storefront/actions/runs/52080245766
+- نتیجه CI: موفق روی نسخه `5afe04d` که همه این کار را هم دارد، https://github.com/mohamadpersboy/storefront/actions/runs/52081666524
+- نسخه نصب: `5afe04d` یا تازه‌تر. اجرای CI خود `45f8ffd` با Push تازه‌تر، در مرحله ساخت Image لغو شد.
 - نصب روی سایت: هنوز نه
 - درخواست مالک: 2026-12-27
 
