@@ -2,7 +2,7 @@
 
 - Branch: `docker-migration`
 - نسخه: `5afe04d` (اصلاح: `ece3b06`)
-- نتیجه CI: در حال اجرا
+- نتیجه CI: سبز (`5afe04d`): https://github.com/mohamadpersboy/storefront/actions/runs/52081666524
 - نصب روی سایت: NOT VERIFIED
 - درخواست مالک: 2026-12-27
 
