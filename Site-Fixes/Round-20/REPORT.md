@@ -3,7 +3,7 @@
 - Branch: `docker-migration`
 - نسخه: `45a76ab` (نسخه قبلی: `f497b69`)
 - نتیجه CI: سبز (هر ۶ بخش): https://github.com/mohamadpersboy/storefront/actions/runs/52934962568
-- نصب روی سایت: NOT VERIFIED
+- نصب روی سایت: انجام شد، `45a76ab` (خروجی سرور: `deploy: OK`، Warm-up سالم، 2026-12-31)
 - درخواست مالک: 2026-12-31
 
 | شناسه | علت | اصلاح | Commit |
