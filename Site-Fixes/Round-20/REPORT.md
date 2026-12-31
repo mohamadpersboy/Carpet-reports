@@ -2,7 +2,7 @@
 
 - Branch: `docker-migration`
 - نسخه: `45a76ab` (نسخه قبلی: `f497b69`)
-- نتیجه CI: در حال اجرا: https://github.com/mohamadpersboy/storefront/actions/runs/52934962568
+- نتیجه CI: سبز (هر ۶ بخش): https://github.com/mohamadpersboy/storefront/actions/runs/52934962568
 - نصب روی سایت: NOT VERIFIED
 - درخواست مالک: 2026-12-31
 
