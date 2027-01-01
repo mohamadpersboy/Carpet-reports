@@ -3,7 +3,7 @@
 - Branch: `docker-migration`
 - نسخه: `6215c5e` (FIX-057 تا FIX-059 از دور ۲۱ هم داخل همین نسخه است)
 - نتیجه CI: سبز (هر ۶ بخش): https://github.com/mohamadpersboy/storefront/actions/runs/53094344850
-- نصب روی سایت: NOT VERIFIED
+- نصب روی سایت: انجام شد، `6215c5e` (خروجی سرور: `deploy: OK`، Warm-up سالم، 2027-01-01)
 - درخواست مالک: 2027-01-01
 
 | شناسه | درخواست | انجام‌شده | Commit |
