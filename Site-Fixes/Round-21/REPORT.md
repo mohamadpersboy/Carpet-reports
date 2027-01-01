@@ -2,8 +2,8 @@
 
 - Branch: `docker-migration`
 - نسخه: `8c4bd44` (نسخه نصب‌شده قبلی: `45a76ab`)
-- CI: https://github.com/mohamadpersboy/storefront/actions/runs/53093494812 (هنگام نوشتن گزارش در حال اجرا)
-- نصب روی سایت: هنوز انجام نشده
+- CI: اجرای `8c4bd44` با Push دور ۲۲ لغو شد. اجرای https://github.com/mohamadpersboy/storefront/actions/runs/53094344850 (نسخه `6215c5e`) هر دو دور را پوشش می‌دهد؛ هنگام نوشتن در حال اجرا
+- نصب روی سایت: هنوز انجام نشده؛ یک‌جا با دور ۲۲، نسخه `6215c5e`
 - درخواست مالک: 2027-01-01
 
 | شناسه | علت | اصلاح | Commit |
